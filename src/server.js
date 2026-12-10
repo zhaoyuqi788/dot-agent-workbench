@@ -6,6 +6,14 @@ import { root } from './config.js';
 import { openStore } from './store.js';
 import { loadRegistry } from './registry.js';
 import { engine, publicRun } from './engine.js';
+import { acknowledge, publicPlan, loadPlan } from './dot-plans.js';
+import {
+  createPetWorker,
+  handlePetHttp,
+  WorkspaceError,
+  MasterChangeLog,
+  streamMasterChanges,
+} from '../dist/core.mjs';
 import { providers } from './providers.js';
 import { isObject, clean, requireValue, RequestError } from './shared.js';
 
@@ -17,8 +25,8 @@ const types = {
   '.webp': 'image/webp',
   '.jpg': 'image/jpeg',
 };
-const webFiles = new Set(['index.html', 'app.js', 'ui.js', 'styles.css']);
-async function payload(req) {
+const webFiles = new Set(['index.html', 'ui.js']);
+async function payload(req, limit = 1024 * 1024) {
   requireValue(
     req.headers['content-type']?.split(';')[0] === 'application/json',
     415,
@@ -28,7 +36,7 @@ async function payload(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    requireValue(size <= 1024 * 1024, 413, '请求超过大小限制。');
+    requireValue(size <= limit, 413, '请求超过大小限制。');
     chunks.push(chunk);
   }
   try {
@@ -45,7 +53,7 @@ export async function createWorkbench(settings) {
   const registry = await loadRegistry(settings.pluginDir);
   const services = providers(settings.env);
   const store = openStore(settings.dataDir);
-  const app = engine(store, registry, services);
+
   try {
     store.tx(() => {
       for (const id of registry.ids)
@@ -68,6 +76,25 @@ export async function createWorkbench(settings) {
   } catch (error) {
     store.close();
     throw error;
+  }
+  const worker = createPetWorker(settings.dataDir, services.imageConfig, settings.env.DOT_PYTHON);
+  const changes = new MasterChangeLog(store.db);
+  worker.onChange = (owner) => changes.notify(owner, 'pets');
+  const app = engine(store, registry, services, worker.studio, changes);
+  const streams = new Set();
+  function models(owner) {
+    const preferred = store.db
+      .prepare('SELECT model FROM model_preferences WHERE owner=?')
+      .get(owner)?.model;
+    const effective = services.models.find((item) => item.id === preferred) || services.models[0];
+    return {
+      preferred: effective?.id || 'local',
+      effective: effective?.id || 'local',
+      forced_until: null,
+      models: services.models.length
+        ? services.models.map(({ id }) => ({ id, name: id }))
+        : [{ id: 'local', name: '本地指令' }],
+    };
   }
   store.recover();
   if (settings.demo)
@@ -119,6 +146,11 @@ export async function createWorkbench(settings) {
       if (method === 'GET' && (path === '/' || webFiles.has(path.slice(1)))) {
         return await sendFile(resolve(root, 'web', path === '/' ? 'index.html' : path.slice(1)));
       }
+      if (
+        method === 'GET' &&
+        (/^\/workbench\.(js|css)$/.test(path) || /^\/assets\/[a-zA-Z0-9_-]+\.(webp|png|jpg)$/.test(path))
+      )
+        return await sendFile(resolve(root, 'dist/web', path.slice(1)));
       if (method === 'GET' && path === '/api/session')
         return json(res, 200, { account: account || null, demo: settings.demo });
       if (method === 'POST' && path === '/api/login') {
@@ -146,20 +178,81 @@ export async function createWorkbench(settings) {
       }
       requireValue(account, 401, '需要登录工作台。');
       const owner = account.id;
+      if (method === 'GET' && path === '/api/master/events') {
+        streams.add(res);
+        res.once('close', () => streams.delete(res));
+        return streamMasterChanges(
+          changes,
+          owner,
+          url,
+          req,
+          res,
+          async () => store.identity(key)?.id === owner,
+        );
+      }
+      if (path === '/api/master/model') {
+        if (method === 'POST') {
+          const { model } = await payload(req);
+          requireValue(
+            services.models.some((item) => item.id === model),
+            400,
+            '这个模型未配置。',
+          );
+          store.db.prepare('INSERT OR REPLACE INTO model_preferences VALUES(?,?)').run(owner, model);
+        }
+        return json(res, 200, models(owner));
+      }
+      if (method === 'GET' && path === '/api/companion/portrait') {
+        const active = worker.studio.selected(owner);
+        const image = await worker.portrait(owner, active?.id || 'sheep');
+        res.writeHead(200, { 'content-type': 'image/webp' });
+        return res.end(image);
+      }
+      if (path === '/api/pets' || path.startsWith('/api/pets/'))
+        return await handlePetHttp(
+          req,
+          res,
+          url,
+          owner,
+          worker,
+          (out, value, status = 200) => json(out, status, value),
+          method === 'POST' ? await payload(req, 1500000) : undefined,
+          Boolean(services.imageConfig),
+        );
       if (method === 'GET' && path === '/api/workbench')
         return json(res, 200, {
           account,
           modules: app.catalog(owner),
           history: store.recent(owner),
           modelEnabled: !!services.model,
+          modelName: services.model?.id || null,
         });
       if (method === 'POST' && path === '/api/runs')
         return json(res, 200, await app.execute(owner, await payload(req)));
       const parts = path.split('/');
+      if (method === 'GET' && parts.length === 6 && parts[1] === 'api' && parts[2] === 'module-releases') {
+        requireValue(store.allows(owner, parts[3]), 403, '没有该模块的使用权限。');
+        const bytes = registry.get(parts[3], parts[4]).files.get(parts[5]);
+        requireValue(bytes, 404, '资源不存在。');
+        res.writeHead(200, { 'content-type': types[extname(parts[5])] });
+        return res.end(bytes);
+      }
+      if (
+        method === 'POST' &&
+        parts.length === 5 &&
+        parts[1] === 'api' &&
+        parts[2] === 'runs' &&
+        parts[4] === 'result'
+      )
+        return json(res, 200, acknowledge(store, owner, parts[3], await payload(req)));
       if (method === 'GET' && parts.length === 4 && parts[1] === 'api') {
         if (parts[2] === 'workspaces')
           return json(res, 200, app.workspace(owner, parts[3], url.searchParams.get('run')));
-        if (parts[2] === 'runs') return json(res, 200, publicRun(store.findRun(owner, parts[3])));
+        if (parts[2] === 'runs')
+          return json(res, 200, {
+            ...publicRun(store.findRun(owner, parts[3])),
+            plan: publicPlan(loadPlan(store, owner, parts[3])),
+          });
         if (parts[2] === 'media') {
           const row = store.db
             .prepare('SELECT module,png FROM media WHERE owner=? AND id=?')
@@ -178,19 +271,36 @@ export async function createWorkbench(settings) {
       }
       throw new RequestError(404, '入口不存在。');
     } catch (error) {
-      const status = error instanceof RequestError ? error.status : 500;
+      const status =
+        error instanceof RequestError || error instanceof WorkspaceError
+          ? error.status
+          : error.code === 'ENOENT'
+            ? 404
+            : 500;
       if (status === 500) console.error('[workbench]', error.name, 'while processing request');
       if (!res.headersSent)
-        json(res, status, { error: error instanceof RequestError ? error.message : '工作台执行失败。' });
+        json(res, status, {
+          error:
+            status !== 500
+              ? error.code === 'ENOENT'
+                ? '文件不存在。'
+                : error.message
+              : '工作台执行失败。',
+        });
       else res.end();
     }
   });
   return {
     server,
     registry,
+    worker,
     store,
     close: async () => {
+      for (const stream of streams) stream.end();
       if (server.listening) await new Promise((done) => server.close(done));
+      await worker.close();
+      for (const id of registry.ids)
+        for (const version of registry.versions(id)) await registry.get(id, version).server.close?.();
       store.close();
     },
   };

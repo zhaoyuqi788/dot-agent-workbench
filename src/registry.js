@@ -1,3 +1,4 @@
+import { parseModuleDescriptor } from '../core/master/module-contract.ts';
 import { readFile, readdir, realpath } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -42,6 +43,7 @@ function check(m, id, version) {
     !isObject(m) ||
     m.protocol !== 1 ||
     !identifier.test(id) ||
+    ['home', 'pets', 'history', 'chat', 'dialog', 'constructor', 'prototype'].includes(id) ||
     !versionPattern.test(version) ||
     m.id !== id ||
     m.version !== version ||
@@ -87,21 +89,71 @@ export async function loadRegistry(directory) {
     const versions = new Map();
     for (const version of await directories(resolve(directory, id))) {
       const base = await realpath(resolve(directory, id, version));
-      const manifest = check(
-        JSON.parse(await readFile(resolve(base, 'manifest.json'), 'utf8')),
-        id,
-        version,
+      const names = await readdir(base);
+      const native = names.includes('module.json');
+      const spec = JSON.parse(
+        await readFile(resolve(base, native ? 'module.json' : 'manifest.json'), 'utf8'),
       );
+      let manifest;
+      if (native) {
+        const description = parseModuleDescriptor(spec);
+        if (
+          description.id !== id ||
+          description.version !== version ||
+          description.slot !== 'workspace' ||
+          ['history', 'pets', 'dialog'].includes(id) ||
+          !versionPattern.test(version)
+        )
+          throw new Error('Invalid workspace release: ' + id + '/' + version);
+        manifest = {
+          ...description,
+          native: true,
+          keywords: [id, description.title],
+          defaultAction: 'execute',
+          actions: [{ id: 'execute', title: '执行', keywords: ['执行'] }],
+          assets: ['page.js', 'page.css', ...(description.cover ? [description.cover] : [])],
+        };
+      } else manifest = check(spec, id, version);
       const files = new Map();
       for (const name of manifest.assets) {
         const path = await realpath(resolve(base, name));
         if (!path.startsWith(base + sep)) throw new Error('Asset outside plugin: ' + name);
         files.set(name, await readFile(path));
       }
-      const server = await import(pathToFileURL(resolve(base, 'server.js')).href);
-      for (const method of ['initialState', 'view', 'run']) {
-        if (typeof server[method] !== 'function') throw new Error(id + ' must export ' + method);
-      }
+      const entry = await import(pathToFileURL(resolve(base, native ? 'server.cjs' : 'server.js')).href);
+      let server = entry;
+      if (native) {
+        const factory = entry.createModule || entry.default?.createModule;
+        if (typeof factory !== 'function') throw new Error(id + ' must export createModule');
+        const service = await factory({ version, releaseDir: base });
+        if (typeof service.execute !== 'function') throw new Error(id + ' must provide execute');
+        server = {
+          initialState: () => ({}),
+          view: () => ({}),
+          close: () => service.close?.(),
+          async run({ owner, requestId, text, originalText, signal }) {
+            const result = await service.execute({
+              owner,
+              requestId,
+              content: text,
+              originalContent: originalText,
+              signal,
+            });
+            requireValue(
+              result &&
+                clean(result.content, 20000) &&
+                ['completed', 'needs_input', 'failed'].includes(result.status),
+              502,
+              '插件回执无效。',
+            );
+            requireValue(result.status !== 'failed', 502, result.content);
+            return { text: result.content };
+          },
+        };
+      } else
+        for (const method of ['initialState', 'view', 'run']) {
+          if (typeof server[method] !== 'function') throw new Error(id + ' must export ' + method);
+        }
       versions.set(version, { manifest, server, files, fingerprint: await fingerprint(base) });
     }
     if (versions.size) modules.set(id, versions);

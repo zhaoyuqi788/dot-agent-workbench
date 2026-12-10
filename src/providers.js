@@ -11,7 +11,7 @@ function endpoint(env, prefix) {
   return { url: base.replace(/\/+$/, ''), model, key: env[prefix + '_API_KEY'] };
 }
 
-async function post(provider, path, body) {
+async function post(provider, path, body, signal) {
   try {
     const multipart = body instanceof FormData;
     const headers = multipart ? {} : { 'content-type': 'application/json' };
@@ -20,7 +20,7 @@ async function post(provider, path, body) {
       method: 'POST',
       headers,
       redirect: 'error',
-      signal: AbortSignal.timeout(90000),
+      signal: signal || AbortSignal.timeout(90000),
       body: multipart ? body : JSON.stringify({ ...body, model: provider.model }),
     });
     if (!res.ok) throw new RequestError(502, '提供方请求失败（HTTP ' + res.status + '）。');
@@ -33,15 +33,54 @@ async function post(provider, path, body) {
 export function providers(env = {}) {
   const model = endpoint(env, 'DOT_MODEL'),
     image = endpoint(env, 'DOT_IMAGE');
-  return {
-    model: model && {
+  function client(model) {
+    return {
+      id: model.model,
+      async respond(_model, context, options) {
+        const response = await post(
+          model,
+          '/chat/completions',
+          {
+            messages: [
+              { role: 'system', content: context.systemPrompt },
+              ...context.messages.map(({ role, content }) => ({ role, content })),
+            ],
+            max_tokens: options.maxTokens,
+          },
+          options.signal,
+        );
+        const choice = response.choices?.[0];
+        return {
+          responseId: response.id,
+          stopReason: choice?.finish_reason || 'unknown',
+          usage: { totalTokens: response.usage?.total_tokens },
+          content: [{ type: 'text', text: choice?.message?.content || '' }],
+        };
+      },
       async complete(messages) {
         const data = await post(model, '/chat/completions', { messages });
         const answer = data.choices?.[0]?.message?.content;
         requireValue(typeof answer === 'string' && answer.trim(), 502, '模型回复缺少正文。');
         return answer.trim().slice(0, 20000);
       },
-    },
+    };
+  }
+  const configured = model
+    ? [
+        ...new Set([
+          model.model,
+          ...(env.DOT_MODEL_CHOICES || '')
+            .split(',')
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ]),
+      ]
+    : [];
+  const models = configured.map((name) => client({ ...model, model: name }));
+  return {
+    imageConfig: image,
+    models,
+    model: models[0] || null,
     image: image && {
       async draw(prompt, referencePng) {
         let data;

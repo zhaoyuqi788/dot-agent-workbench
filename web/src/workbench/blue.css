@@ -1,0 +1,222 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    sans-serif;
+}
+:root {
+  --sp-primary: #3474ca;
+  --sp-action: #285faf;
+  --sp-primary-text: #245ca6;
+  --sp-primary-hover: #1a4e94;
+  --sp-primary-light: #eaf3fe;
+  --sp-primary-lighter: #f4f8fe;
+  --sp-panel-tint: #dbeafa;
+  --sp-bg: #f4f8fd;
+  --sp-text: #203047;
+  --sp-text-secondary: #455773;
+  --sp-muted: #65758c;
+  --sp-border: #d4e2ee;
+  --sp-border-light: #e2ebf4;
+  --sp-field-border: #c8d6e5;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+.wb-account .toolbar-round,
+.wb-account .pet-menu {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--sp-border);
+  background: #edf4fd;
+  color: var(--sp-primary-text);
+  padding: 0;
+}
+.wb-app .icon-button,
+.info-dialog .icon-button {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--sp-text-secondary);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.wb-app .icon-button:hover {
+  background: var(--sp-primary-light);
+}
+.wb-app .wb-topbar nav {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wb-app .wb-home-entries {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.wb-companion-header .wb-sheep {
+  border: 0;
+  background: transparent;
+}
+.wb-home button.wb-home-task-link {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--sp-primary-text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-empty {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 21px 0;
+  color: var(--sp-muted);
+  border-top: 1px solid var(--sp-border);
+}
+.history-empty > svg {
+  box-sizing: content-box;
+  padding: 10px;
+  border-radius: 11px;
+  background: #e7eef8;
+  color: #4f77a3;
+}
+.history-empty strong {
+  color: var(--sp-text);
+  font-size: 14px;
+  font-weight: 550;
+}
+.wb-app .history-empty p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ps-stage {
+  background-blend-mode: luminosity;
+  background-color: #a9c8f3;
+}
+.info-dialog,
+.signin form {
+  background: #fff;
+  border: 1px solid var(--sp-border);
+  border-radius: 16px;
+  padding: 30px;
+  color: var(--sp-text);
+  box-shadow: 0 12px 50px #2339531a;
+}
+.info-dialog {
+  width: min(440px, 92vw);
+}
+.info-dialog .icon-button {
+  float: right;
+}
+.info-dialog h2 {
+  margin: 0 0 16px;
+}
+.info-dialog p {
+  white-space: pre-wrap;
+  color: var(--sp-text-secondary);
+  line-height: 1.7;
+}
+.info-dialog::backdrop {
+  background: #152a464d;
+}
+.signin {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+}
+.signin form {
+  width: min(370px, 92vw);
+}
+.signin label,
+.plugin-page .field {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+}
+.signin input,
+.plugin-page input,
+.plugin-page textarea {
+  padding: 9px 12px;
+  border: 1px solid var(--sp-border);
+  border-radius: 7px;
+}
+.signin button {
+  margin: 6px 8px 0 0;
+  border: 0;
+  padding: 9px 15px;
+  background: var(--sp-action);
+  color: #fff;
+  border-radius: 7px;
+}
+.error,
+[role='alert'] {
+  color: var(--sp-danger);
+}
+@media (max-width: 700px) {
+  .wb-app .wb-topbar nav {
+    gap: 15px;
+  }
+  .wb-topbar nav button {
+    flex-shrink: 0;
+  }
+  .wb-body:not(.is-collapsed) {
+    position: relative;
+    display: block;
+  }
+  .wb-body:not(.is-collapsed) .wb-conversation {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: min(100%, 390px);
+    box-shadow: 5px 0 22px #243b5722;
+  }
+  .wb-app .wb-home-entries {
+    grid-template-columns: 1fr;
+    gap: 13px;
+  }
+  .wb-home-cover {
+    height: clamp(92px, 27vw, 150px);
+  }
+  .wb-home-caption {
+    padding: 12px 15px;
+  }
+  .wb-home-caption i {
+    display: grid;
+  }
+  .wb-app .wb-home {
+    padding-inline: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

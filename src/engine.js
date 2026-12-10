@@ -1,17 +1,35 @@
+import { modulePages } from '../core/master/module-contract.ts';
 import { randomUUID } from 'node:crypto';
 import { clean, digest, isObject, requireValue, RequestError } from './shared.js';
+import { isWorkspaceContext, WorkspaceError, failedMasterReplyReceipt } from '../dist/core.mjs';
+import { continuation, loadPlan, publicPlan } from './dot-plans.js';
 import { mention, route } from './router.js';
 
 export function publicRun(row) {
   const { id, module, version, parent, action, source, prompt, status, answer, created } = row;
-  return { id, module, version, parent, action, source, prompt, status, answer, created };
+  return {
+    id,
+    module,
+    version,
+    parent,
+    action,
+    source,
+    prompt,
+    status,
+    answer,
+    created,
+    ...(row.failure_receipt && { receipt: JSON.parse(row.failure_receipt) }),
+  };
 }
 
-export function engine(store, registry, services) {
+export function engine(store, registry, services, pets, changes) {
   const catalog = (owner) =>
     registry.ids
       .filter((id) => store.allows(owner, id))
-      .map((id) => registry.get(id, store.pin(id)).manifest);
+      .map((id) => {
+        const m = registry.get(id, store.pin(id)).manifest;
+        return { slot: 'workspace', theme: 'blue', routing: m.description, ...m };
+      });
   function releaseFor(owner, id, parent) {
     requireValue(store.allows(owner, id), 403, '没有该模块的使用权限。');
     const run = parent && store.findRun(owner, parent);
@@ -28,20 +46,38 @@ export function engine(store, registry, services) {
   }
   async function execute(owner, body) {
     const {
-      requestId,
+      requestId: clientRequestId,
       source,
-      text = '',
+      text: submittedText = '',
       moduleId = null,
       actionId = null,
       fields = {},
       selection = [],
       parentRunId = null,
     } = body;
+    const workspace = body.workspace;
+    requireValue(!body.after || source === 'dot', 400, '继续操作只用于 DOT 对话。');
+    requireValue(workspace === undefined || isWorkspaceContext(workspace), 400, '页面快照格式无效。');
+    if (workspace)
+      requireValue(
+        [
+          'home',
+          'history',
+          'pets',
+          ...catalog(owner).flatMap((m) => modulePages(m).map((page) => page.id)),
+        ].includes(workspace.page),
+        403,
+        '当前账号不能访问这张页面。',
+      );
+    const follow = body.after ? continuation(store, owner, body.after, workspace) : null;
+    const text = follow ? follow.text : submittedText;
+    const requestId = follow ? 'follow:' + body.after : clientRequestId;
+    requireValue(!String(clientRequestId).startsWith('follow:'), 400, '请求编号无效。');
     requireValue(
       clean(requestId, 100) &&
         ['dot', 'page'].includes(source) &&
         typeof text === 'string' &&
-        text.length <= 4000 &&
+        text.length <= 60000 &&
         isObject(fields) &&
         Array.isArray(selection) &&
         selection.length <= 64 &&
@@ -56,14 +92,25 @@ export function engine(store, registry, services) {
       '缺少任务文本或页面操作。',
     );
     const fingerprint = digest(
-      JSON.stringify([source, text, moduleId, actionId, fields, selection, parentRunId]),
+      JSON.stringify([
+        source,
+        text,
+        moduleId,
+        actionId,
+        fields,
+        selection,
+        parentRunId,
+        workspace,
+        body.after,
+        body.expectedVersion,
+      ]),
     );
     const old = store.existing(owner, requestId);
     if (old) {
       requireValue(old.fingerprint === fingerprint, 409, '请求编号已用于其他操作。');
       const stored = store.findRun(owner, old.id);
       requireValue(stored.status !== 'pending', 409, '相同请求正在执行。');
-      return publicRun(stored);
+      return { ...publicRun(stored), plan: publicPlan(loadPlan(store, owner, stored.id)) };
     }
     const parent = parentRunId && store.findRun(owner, parentRunId);
     if (parent) requireValue(parent.module && parent.status === 'done', 409, '只能继续已完成的模块任务。');
@@ -84,16 +131,21 @@ export function engine(store, registry, services) {
       actionId,
     );
     try {
+      if (source === 'page' && body.expectedVersion)
+        requireValue(
+          releaseFor(owner, moduleId, parentRunId).manifest.version === body.expectedVersion,
+          409,
+          '模块版本已经更新，请重新打开页面。',
+        );
       const visible = catalog(owner).map((m) => (pinned?.manifest.id === m.id ? pinned.manifest : m));
       const history = store
         .recent(owner)
-        .filter((row) => row.status === 'done')
-        .slice(-6)
-        .map((row) => ({
-          module: row.module,
-          prompt: row.prompt.slice(0, 800),
-          answer: row.answer.slice(0, 1200),
-        }));
+        .filter((row) => row.status === 'done' && !row.followup)
+        .flatMap((row) => [
+          { role: 'user', content: row.prompt, created_at: new Date(row.created).toISOString() },
+          { role: 'assistant', content: row.answer, created_at: new Date(row.created).toISOString() },
+        ])
+        .slice(-20);
       const plan =
         source === 'page'
           ? { module: moduleId, action: actionId }
@@ -102,9 +154,17 @@ export function engine(store, registry, services) {
               current: moduleId,
               pinned: pinned?.manifest,
               catalog: visible,
-              model: services.model,
-              selection,
+              model:
+                services.models.find(
+                  (m) =>
+                    m.id ===
+                    store.db.prepare('SELECT model FROM model_preferences WHERE owner=?').get(owner)?.model,
+                ) || services.model,
               history,
+              workspace,
+              follow,
+              signal: AbortSignal.timeout(45000),
+              pet: { name: pets.name(owner), address: pets.ownerAddress(owner) },
             });
       let release = null,
         rev = 0,
@@ -133,8 +193,12 @@ export function engine(store, registry, services) {
         else {
           const samePage = moduleId === manifest.id;
           result = await server.run({
+            owner,
+            requestId: id,
+            signal: AbortSignal.timeout(90000),
+            originalText: text,
             action: plan.action,
-            text,
+            text: plan.query || text,
             fields: samePage ? fields : {},
             selection: samePage ? [...new Set(selection)] : [],
             state: state.value,
@@ -155,10 +219,34 @@ export function engine(store, registry, services) {
         }
       }
       requireValue(result && clean(result.text, 24000), 500, '模块未返回有效的结果。');
-      store.commit(id, owner, release, rev, result, media);
-      return publicRun(store.findRun(owner, id));
+      const dot = plan.routing
+        ? {
+            root: follow?.state.root_id || id,
+            step: (follow?.state.step || 0) + 1,
+            session: workspace?.session_id || null,
+            revision: workspace?.revision ?? null,
+            routing: plan.routing,
+            receipt: plan.receipt,
+          }
+        : null;
+      store.commit(id, owner, release, rev, result, media, dot);
+      changes.record(owner, new Set([id]));
+      changes.notify(owner);
+      return { ...publicRun(store.findRun(owner, id)), plan: publicPlan(loadPlan(store, owner, id)) };
     } catch (error) {
-      store.failure(id, error instanceof RequestError ? error.message : '执行失败，请核对模块配置。');
+      const failureReceipt = failedMasterReplyReceipt(error);
+      if (failureReceipt)
+        store.db
+          .prepare('INSERT OR REPLACE INTO reply_failures VALUES(?,?)')
+          .run(id, JSON.stringify(failureReceipt));
+      store.failure(
+        id,
+        error instanceof RequestError || error instanceof WorkspaceError
+          ? error.message
+          : '执行失败，请核对模块配置。',
+      );
+      changes.record(owner, new Set([id]));
+      changes.notify(owner);
       throw error;
     }
   }

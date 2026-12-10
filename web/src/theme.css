@@ -1,0 +1,86 @@
+:root {
+  --sp-primary: #5093ea;
+  --sp-action: #1a6dd9;
+  --sp-primary-hover: #1866ca;
+  --sp-primary-text: #2467bd;
+  --sp-primary-light: #f2f7fd;
+  --sp-primary-lighter: #f8fbfe;
+  --sp-panel-tint: #e2edfc;
+  --sp-bg: #f8fbfe;
+  --sp-surface: #fff;
+  --sp-text: #27252b;
+  --sp-text-secondary: #5d5660;
+  --sp-muted: #676b71;
+  --sp-border: #dce3ec;
+  --sp-border-light: #e7ecf3;
+  --sp-field-border: #d5d9df;
+  --sp-success: #267151;
+  --sp-success-light: #e8f8ee;
+  --sp-warning: #8b5a18;
+  --sp-warning-light: #fff7e8;
+  --sp-warning-border: #f5dfb4;
+  --sp-danger: #316cb8;
+  --sp-danger-light: #f2f7fd;
+  --sp-shadow-soft: #4773ab14;
+  --sp-shadow: 0 3px 14px #4773ab0a;
+  --blue: var(--sp-primary-text);
+  --border: var(--sp-border);
+  --muted: var(--sp-muted);
+  --ink: var(--sp-text);
+  color: var(--sp-text);
+  background: var(--sp-bg);
+  accent-color: var(--sp-primary);
+}
+.button:hover:enabled,
+.wb-app .button:hover:enabled {
+  background: var(--sp-primary-light);
+  border-color: var(--sp-primary);
+  color: var(--sp-primary-text);
+}
+.button.primary,
+.button-primary,
+.wb-app .button.primary {
+  background: var(--sp-action);
+  border-color: var(--sp-action);
+  color: #fff;
+  box-shadow: 0 3px 9px #5093ea26;
+}
+.button.primary:hover:enabled,
+.button-primary:hover:enabled,
+.wb-app .button.primary:hover:enabled {
+  background: var(--sp-primary-hover);
+  border-color: var(--sp-primary-hover);
+  color: #fff;
+}
+.wb-app input:focus,
+.wb-app textarea:focus,
+.wb-app select:focus {
+  border-color: var(--sp-primary);
+  box-shadow: 0 0 0 3px #5093ea0d;
+}
+.wb-app .wb-composer textarea:focus {
+  box-shadow: none;
+}
+.wb-composer:focus-within {
+  border-color: var(--sp-primary);
+}
+.wb-app .pill.status-completed {
+  background: var(--sp-success-light);
+  color: var(--sp-success);
+}
+.wb-app .pill.status-failed,
+.wb-app .pill.status-interrupted {
+  background: var(--sp-danger-light);
+  color: var(--sp-danger);
+}
+.wb-app .pill.status-running,
+.wb-app .pill.status-queued,
+.wb-app .pill.status-dispatching {
+  background: var(--sp-primary-light);
+  color: var(--sp-primary-text);
+}
+.wb-app .pill.status-needs_input,
+.wb-app .pill.status-paused {
+  background: var(--sp-warning-light);
+  color: var(--sp-warning);
+}

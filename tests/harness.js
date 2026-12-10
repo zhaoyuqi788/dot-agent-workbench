@@ -17,7 +17,13 @@ export async function listen(server) {
 }
 export async function workbench(t, extra = {}) {
   const dataDir = await temp(t);
-  const settings = { dataDir, pluginDir: join(root, 'plugins'), demo: true, env: {}, ...extra };
+  const settings = {
+    dataDir,
+    pluginDir: join(root, 'plugins'),
+    demo: true,
+    ...extra,
+    env: { DOT_PYTHON: process.env.DOT_PYTHON, ...extra.env },
+  };
   const app = await createWorkbench(settings);
   t.after(async () => {
     if (app.server.listening) await app.close();

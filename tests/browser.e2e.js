@@ -2,116 +2,181 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
-import { fakeProvider, workbench } from './harness.js';
+import { chromium, webkit } from 'playwright';
+import { nativeFixture } from './native-fixture.js';
+import { fakeProvider, temp, workbench } from './harness.js';
 
 test(
-  'a browser can select feedback, ask DOT, design and activate a pet, and resume a receipt',
-  { timeout: 90000 },
+  'home covers, floating DOT, real page navigation, pet editing and mobile layout',
+  { timeout: 85000 },
   async (t) => {
-    const app = await workbench(t);
-    const browser = await chromium.launch({
+    const app = await workbench(t),
+      webkitMode = process.env.DOT_BROWSER_ENGINE === 'webkit';
+    const browser = await (webkitMode ? webkit : chromium).launch({
       headless: true,
-      ...(process.env.DOT_BROWSER_BIN && { executablePath: process.env.DOT_BROWSER_BIN }),
+      ...(!webkitMode && process.env.DOT_BROWSER_BIN && { executablePath: process.env.DOT_BROWSER_BIN }),
     });
-    t.after(() => browser.close());
-    const ctx = await browser.newContext({
-      viewport: { width: 1440, height: 960 },
-      deviceScaleFactor: 1,
-      locale: 'zh-CN',
-      reducedMotion: 'reduce',
-    });
-    const page = await ctx.newPage();
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    async function capture(name) {
-      const directory = process.env.DOT_SCREENSHOTS;
-      if (!directory) return;
-      await mkdir(directory, { recursive: true });
-      await page.screenshot({ path: join(directory, name + '.png'), animations: 'disabled' });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: 1,
+        locale: 'zh-CN',
+        reducedMotion: 'reduce',
+      });
+      page.setDefaultTimeout(8000);
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      const bad = [];
+      page.on('response', (r) => {
+        if (r.status() >= 400) bad.push(r.status() + ' ' + new URL(r.url()).pathname);
+      });
+      async function capture(name) {
+        if (process.env.DOT_SCREENSHOTS) {
+          await mkdir(process.env.DOT_SCREENSHOTS, { recursive: true });
+          await page.screenshot({
+            path: join(process.env.DOT_SCREENSHOTS, name + '.png'),
+            animations: 'disabled',
+          });
+        }
+      }
+      await page.goto(app.url);
+      await page.getByRole('button', { name: /先用/ }).click();
+      await page.locator('.wb-floating-pet').waitFor();
+      assert.equal(await page.locator('.wb-home-entry').count(), 3);
+      const covers = await page.locator('.wb-home-entry').evaluateAll((cards) =>
+        cards.map((c) => {
+          const i = c.querySelector('img');
+          return (
+            i.complete &&
+            i.naturalWidth > 0 &&
+            i.getBoundingClientRect().bottom <= c.querySelector('strong').getBoundingClientRect().top
+          );
+        }),
+      );
+      assert.deepEqual(covers, [true, true, true]);
+      await capture('workbench-blue');
+      await page.locator('.wb-floating-pet').click();
+      const draft = page.locator('#workbench-message');
+      await draft.fill('查看任务记录');
+      await draft.press('Enter');
+      await page.getByRole('heading', { name: '任务记录', exact: true }).waitFor();
+      await page.locator('.studio-message').filter({ hasText: '已完成页面操作' }).waitFor();
+      await draft.fill('保存这段草稿');
+      await page.reload();
+      await page.locator('.wb-floating-pet').click();
+      assert.equal(await draft.inputValue(), '保存这段草稿');
+      await draft.fill('');
+      await capture('dot-blue');
+      await page.getByRole('button', { name: '收起对话' }).click();
+      await page.getByRole('button', { name: '我的宠物', exact: true }).click();
+      await page.getByRole('heading', { name: '我的宠物' }).waitFor();
+      await capture('pet-studio-blue');
+      await page
+        .getByRole('group', { name: '可用形象' })
+        .getByRole('button', { name: /小水獭/ })
+        .click();
+      await page.locator('.ps-apply').click();
+      await page.waitForFunction(() => !document.querySelector('.pet-dialog[open]'));
+      assert.equal((await (await page.request.get(app.url + '/api/pets')).json()).active.id, 'otter');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole('button', { name: '工作台', exact: true }).click();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await capture('mobile-blue');
+      assert.deepEqual(errors, []);
+      assert.deepEqual(bad, []);
+    } finally {
+      await browser.close();
     }
-    await page.goto(app.url);
-    for (const id of ['F01', 'F02', 'F04'])
-      await page.getByRole('checkbox', { name: '选择 ' + id, exact: true }).check();
-    await page.getByLabel('给 DOT 发消息').fill('把选中的三条反馈归类，每个主题附一句原话。');
-    await page.getByRole('button', { name: '发送消息' }).click();
-    await page.getByText('3 条来源', { exact: true }).waitFor();
-    assert.equal(await page.locator('.report-theme').count(), 2);
-    await page.setViewportSize({ width: 1440, height: 1130 });
-    await capture('feedback-workspace');
-    await page.setViewportSize({ width: 1440, height: 880 });
-    await page.getByRole('button', { name: '宠物工坊', exact: true }).click();
-    await page.getByLabel('名字', { exact: true }).fill('芋圆');
-    await page.getByLabel('物种').selectOption('cat');
-    await page.getByRole('button', { name: '香芋' }).click();
-    await page.getByLabel('设计描述').fill('一只戴围巾的香芋色小猫，喜欢陪人读书。');
-    await page.getByRole('button', { name: '生成设计', exact: true }).click();
-    await page.getByRole('button', { name: '设为伙伴', exact: true }).click();
-    await page.locator('#avatar [role=img][aria-label="芋圆"]').waitFor();
-    await page.getByRole('button', { name: '招手', exact: true }).click();
-    assert.equal(await page.locator('.pet-stage .mood-wave').count(), 1);
-    await capture('pet-studio');
-    await page.reload();
-    await page.locator('#avatar [role=img][aria-label="芋圆"]').waitFor();
-    await page.getByRole('button', { name: '任务记录', exact: true }).click();
-    await page.getByRole('button', { name: '按原版继续' }).first().click();
-    await page.getByText('正在继续原任务', { exact: false }).waitFor();
-    await page.getByRole('button', { name: '返回当前版本' }).click();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('heading', { name: '宠物工坊' }).waitFor();
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    const other = await browser.newContext();
-    const otherPage = await other.newPage();
-    await otherPage.goto(app.url);
-    await otherPage.locator('#avatar [role=img][aria-label="栗栗"]').waitFor();
-    assert.deepEqual(errors, []);
   },
 );
-
 test(
-  'the pet studio can send an explicitly selected reference and activate the generated portrait',
-  { timeout: 60000 },
+  'a native page receives validated DOT field actions and stale browser commands cannot overwrite user edits',
+  { timeout: 45000 },
   async (t) => {
-    let png,
-      received = 0;
-    const base = await fakeProvider(t, (path, body) => {
-      assert.equal(path, '/images/edits');
-      assert.equal(body.get('image').type, 'image/png');
-      assert.ok(body.get('prompt').includes('黏土'));
-      received++;
-      return { data: [{ b64_json: png }] };
+    const dir = await temp(t);
+    await nativeFixture(dir);
+    let late = false,
+      calls = 0;
+    const pending = Promise.withResolvers(),
+      release = Promise.withResolvers();
+    const provider = await fakeProvider(t, async (_, body) => {
+      const context = body.messages[0].content;
+      let actions = [],
+        status = 'complete';
+      if (!context.includes('"action_result":{"')) {
+        actions = [{ type: 'set_field', target: 'note', value: '周五整理笔记', ids: [] }];
+        status = 'continue';
+        if (late) {
+          pending.resolve();
+          await release.promise;
+        }
+      }
+      calls++;
+      return {
+        id: 'field-test',
+        usage: { total_tokens: 10 },
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: {
+              content: JSON.stringify({
+                reply: actions.length ? '填写当前便笺。' : '便笺已填写。',
+                route: 'journal',
+                intent: 'discuss',
+                ui_actions: actions,
+                flow: {
+                  goal: '填写便笺',
+                  status,
+                  authorization: 'none',
+                  authorization_quote: '',
+                  new_task: false,
+                },
+              }),
+            },
+          },
+        ],
+      };
     });
     const app = await workbench(t, {
-      env: { DOT_IMAGE_BASE_URL: base, DOT_IMAGE_MODEL: 'browser-fixture' },
+      pluginDir: dir,
+      env: { DOT_MODEL_BASE_URL: provider, DOT_MODEL_NAME: 'field-test' },
     });
-    const browser = await chromium.launch({
+    const webkitMode = process.env.DOT_BROWSER_ENGINE === 'webkit';
+    const browser = await (webkitMode ? webkit : chromium).launch({
       headless: true,
-      ...(process.env.DOT_BROWSER_BIN && { executablePath: process.env.DOT_BROWSER_BIN }),
+      ...(!webkitMode && process.env.DOT_BROWSER_BIN && { executablePath: process.env.DOT_BROWSER_BIN }),
     });
-    t.after(() => browser.close());
-    const page = await browser.newPage();
-    await page.goto(app.url);
-    await page.getByRole('button', { name: '宠物工坊', exact: true }).click();
-    png = await page.evaluate(() => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 24;
-      const g = canvas.getContext('2d');
-      g.fillStyle = '#9594a1';
-      g.fillRect(0, 0, 24, 24);
-      return canvas.toDataURL('image/png').split(',')[1];
-    });
-    await page.getByLabel('名字', { exact: true }).fill('云团');
-    await page.getByLabel('设计描述').fill('圆耳朵的小熊');
-    await page.getByLabel('生成方式').selectOption('image');
-    await page.getByLabel('插画风格').selectOption('clay');
-    await page
-      .getByLabel('参考图（可选）')
-      .setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-    await page.getByRole('button', { name: '生成设计', exact: true }).click();
-    await page.getByRole('button', { name: '设为伙伴', exact: true }).click();
-    await page.waitForFunction(
-      () => document.querySelector('#avatar [aria-label="云团"] img')?.naturalWidth === 24,
-    );
-    assert.equal(received, 1);
+    try {
+      const page = await browser.newPage({ locale: 'zh-CN' });
+      page.setDefaultTimeout(7000);
+      await page.goto(app.url);
+      await page.getByRole('button', { name: /先用/ }).click();
+      await page.getByRole('button', { name: '写便笺', exact: true }).click();
+      const note = page.getByRole('textbox', { name: '便笺内容' });
+      await note.waitFor();
+      await page.locator('.wb-floating-pet').click();
+      await page.locator('#workbench-message').fill('帮我填写当前便笺');
+      await page.locator('#workbench-message').press('Enter');
+      await page.locator('.studio-message').filter({ hasText: '便笺已填写。' }).waitFor();
+      assert.equal(calls, 2);
+      assert.equal(await note.inputValue(), '周五整理笔记');
+      late = true;
+      await page.locator('#workbench-message').fill('再填写一次');
+      await page.locator('#workbench-message').press('Enter');
+      await Promise.race([
+        pending.promise,
+        new Promise((_, reject) => {
+          const timer = setTimeout(() => reject(Error('model call missing')), 5000);
+          timer.unref();
+        }),
+      ]);
+      await note.fill('用户手动修改');
+      release.resolve();
+      await page.getByRole('alert').filter({ hasText: '页面已变化' }).waitFor();
+      assert.equal(await note.inputValue(), '用户手动修改');
+    } finally {
+      release.resolve();
+      await browser.close();
+    }
   },
 );

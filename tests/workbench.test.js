@@ -1,214 +1,198 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { client, demo, workbench, fakeProvider } from './harness.js';
+import { root } from '../src/config.js';
 
-test('DOT and the page execute one selection and preserve the exact evidence', async (t) => {
-  const app = await workbench(t);
-  const dot = await demo(app),
-    page = await demo(app);
-  const selection = ['F01', 'F04', 'F06'];
-  const a = await dot.run({ moduleId: 'feedback', text: '把这三条反馈归类并附上原话', selection });
-  const b = await page.run({ source: 'page', moduleId: 'feedback', actionId: 'summarize', selection });
-  assert.equal(a.status, 200);
-  assert.equal(b.data.answer, a.data.answer);
-  assert.deepEqual((await dot.view('feedback')).report, (await page.view('feedback')).report);
-  const { notes, report } = await dot.view('feedback');
-  for (const group of report.themes)
-    assert.equal(notes.find((n) => n.id === group.source).quote, group.quote);
-  assert.equal((await dot.call('/api/runs/' + b.data.id)).status, 404);
-  assert.equal(
-    (await dot.run({ moduleId: 'feedback', text: '整理反馈', selection: ['removed'] })).status,
-    400,
-  );
+const snapshot = () => ({
+  version: 'workspace.v1',
+  session_id: randomUUID(),
+  revision: 0,
+  page: 'home',
+  task_id: null,
+  ready: true,
+  capabilities: ['master_workspace_flow_v1'],
+  fields: {},
+  filters: {},
+  selected_ids: [],
+  visible_rows: [],
+  controls: [],
+  page_summary: '工作台',
+});
+const flow = (status) => ({
+  goal: '查看记录',
+  status,
+  authorization: 'none',
+  authorization_quote: '',
+  new_task: false,
+});
+const answer = (data) => ({
+  id: 'provider-test',
+  choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(data) } }],
+  usage: { total_tokens: 23 },
 });
 
-test('idempotent requests, explicit activation, independent accounts and persisted sessions', async (t) => {
+test('the original responder validates model routes, page actions, flow receipts and account model preferences', async (t) => {
+  let mode = 'go';
+  let observed;
+  const base = await fakeProvider(t, async (path, body) => {
+    assert.equal(path, '/chat/completions');
+    observed = body;
+    if (mode === 'go')
+      return answer({
+        reply: '打开记录。',
+        route: 'chat',
+        intent: 'discuss',
+        ui_actions: [{ type: 'navigate', target: 'history', value: '', ids: [] }],
+        flow: flow('continue'),
+      });
+    if (mode === 'denied')
+      return answer({ reply: '打开模块。', route: 'absent', intent: 'discuss', flow: flow('complete') });
+    if (mode === 'field')
+      return answer({
+        reply: '填写。',
+        route: 'chat',
+        intent: 'discuss',
+        ui_actions: [{ type: 'set_field', target: 'secret', value: 'x', ids: [] }],
+        flow: flow('continue'),
+      });
+    if (mode === 'stop') return { choices: [{ finish_reason: 'length', message: { content: 'partial' } }] };
+    return answer({ reply: '记录已打开。', route: 'chat', intent: 'discuss', flow: flow('complete') });
+  });
+  const app = await workbench(t, {
+    env: { DOT_MODEL_BASE_URL: base, DOT_MODEL_NAME: 'one', DOT_MODEL_CHOICES: 'two' },
+  });
+  const alice = await demo(app),
+    bob = await demo(app),
+    ws = snapshot();
+  assert.deepEqual((await alice.call('/api/workbench')).data.modules, []);
+  await alice.call('/api/master/model', { model: 'two' });
+  assert.equal((await bob.call('/api/master/model')).data.effective, 'one');
+  await alice.call('/api/pets', { revision: 0, action: 'rename', name: '松子' });
+  const req = { requestId: randomUUID(), text: '查看记录', workspace: ws };
+  const res = await alice.run(req);
+  assert.equal(res.status, 200);
+  assert.equal(observed.model, 'two');
+  assert.match(observed.messages[0].content, /松子/);
+  assert.equal(res.data.plan.receipt.total_tokens, 23);
+  assert.equal((await alice.run(req)).data.id, res.data.id);
+  assert.equal((await alice.run({ ...req, text: '其他' })).status, 409);
+  const id = res.data.id;
+  const ack = { session: ws.session_id, result: { reply_id: id, status: 'applied', detail: '已打开。' } };
+  assert.equal((await bob.call('/api/runs/' + id + '/result', ack)).status, 404);
+  assert.equal((await alice.call('/api/runs/' + id + '/result', ack)).status, 200);
+  assert.equal((await alice.call('/api/runs/' + id + '/result', ack)).status, 200);
+  assert.equal(
+    (
+      await alice.call('/api/runs/' + id + '/result', {
+        ...ack,
+        result: { ...ack.result, status: 'failed' },
+      })
+    ).status,
+    409,
+  );
+  mode = 'done';
+  const next = await alice.run({
+    after: id,
+    text: '查看记录',
+    workspace: { ...ws, page: 'history', revision: 1 },
+  });
+  assert.equal(next.data.plan.step, 2);
+  assert.equal(next.data.plan.root, id);
+  assert.match(observed.messages[0].content, /已打开。/);
+  for (const [value, status] of [
+    ['denied', 503],
+    ['field', 409],
+    ['stop', 503],
+  ]) {
+    mode = value;
+    assert.equal((await alice.run({ text: '试一下', workspace: ws })).status, status);
+  }
+  assert.equal((await alice.run({ text: '查看', workspace: { ...ws, page: 'secret' } })).status, 403);
+});
+test('presets, names, forms, revision conflicts, isolation and missing image service', async (t) => {
   const app = await workbench(t),
     alice = await demo(app),
     bob = await demo(app);
-  const request = { requestId: randomUUID(), text: '@pets 生成一只名叫青禾的薄荷兔子' };
-  const first = await alice.run(request);
-  assert.equal(first.status, 200);
-  const repeat = await alice.run(request);
-  assert.equal(repeat.data.id, first.data.id);
-  assert.equal((await alice.run({ ...request, text: '另一项任务' })).status, 409);
-  let pets = await alice.view('pets');
-  assert.equal(pets.active.name, '栗栗');
-  assert.equal(pets.designs.length, 2);
-  assert.deepEqual(
-    [pets.designs[1].name, pets.designs[1].species, pets.designs[1].color],
-    ['青禾', 'rabbit', 'mint'],
+  const before = (await alice.call('/api/pets')).data;
+  assert.equal(before.active.id, 'sheep');
+  assert.equal((await alice.call('/api/companion/portrait')).status, 200);
+  assert.equal(before.availableStyles.length, 6);
+  const pick = { revision: 0, action: 'select', id: 'otter', name: '团团', owner_address: '朋友' };
+  const updated = (await alice.call('/api/pets', pick)).data;
+  assert.equal(updated.active.id, 'otter');
+  assert.equal(updated.owner_address, '朋友');
+  assert.equal((await alice.call('/api/pets', pick)).data.revision, 1);
+  assert.equal(
+    (await alice.call('/api/pets', { revision: 0, action: 'select', id: 'dachshund' })).status,
+    409,
   );
-  await alice.run({
-    source: 'page',
-    moduleId: 'pets',
-    actionId: 'activate',
-    fields: { designId: pets.designs[1].id },
-  });
-  assert.equal((await alice.view('pets')).active.name, '青禾');
-  assert.equal((await bob.view('pets')).active.name, '栗栗');
+  assert.equal((await bob.call('/api/pets')).data.active.id, 'sheep');
   assert.equal(
     (
-      await bob.run({
-        source: 'page',
-        moduleId: 'pets',
-        actionId: 'activate',
-        fields: { designId: pets.designs[1].id },
+      await alice.call('/api/pets', {
+        revision: 1,
+        action: 'generate',
+        id: randomUUID(),
+        description: '一只海獭',
       })
     ).status,
-    400,
+    503,
   );
-  const cookie = alice.cookie;
-  await app.close();
-  const restarted = await workbench(t, app.settings);
-  const res = await fetch(restarted.url + '/api/workspaces/pets', { headers: { cookie } });
-  assert.equal((await res.json()).view.active.name, '青禾');
+  assert.equal((await client(app).call('/api/pets')).status, 401);
+  assert.equal((await alice.run({ text: '@absent 查询' })).status, 403);
 });
-
-test('member grants govern routing, assets, workspace, receipts and history', async (t) => {
-  const app = await workbench(t, { demo: false }),
-    c = client(app);
-  app.store.account('reader', 'Reader', 'member', 'example-test-credential', ['feedback']);
-  assert.equal((await c.call('/api/demo', {})).status, 403);
-  assert.equal((await c.call('/api/workbench')).status, 401);
-  assert.equal((await c.call('/api/login', { name: 'reader', secret: 'wrong' })).status, 401);
-  assert.equal(
-    (await c.call('/api/login', { name: 'reader', secret: 'example-test-credential' })).status,
-    200,
-  );
-  const run = await c.run({ moduleId: 'feedback', text: '归类反馈' });
-  assert.equal(run.status, 200);
-  assert.deepEqual(
-    (await c.call('/api/workbench')).data.modules.map((m) => m.id),
-    ['feedback'],
-  );
-  assert.equal((await c.run({ text: '@pets 查看' })).status, 403);
-  assert.equal((await c.call('/plugins/pets/1.0.0/client.js')).status, 403);
-  app.store.db.prepare('DELETE FROM grants WHERE owner=? AND module=?').run('reader', 'feedback');
-  assert.equal((await c.call('/api/workspaces/feedback')).status, 403);
-  assert.equal((await c.call('/api/runs/' + run.data.id)).status, 404);
-  assert.deepEqual((await c.call('/api/workbench')).data.history, []);
-});
-
-test('configured text model can route a natural-language request and cannot select undeclared actions', async (t) => {
-  let invalid = false;
-  const base = await fakeProvider(t, (path, body) => {
-    assert.equal(path, '/v1/chat/completions');
-    assert.equal(body.model, 'test-text');
-    const options = JSON.parse(body.messages[1].content).options;
-    assert.ok(options.some((m) => m.id === 'feedback'));
-    return {
-      choices: [
-        {
-          message: {
-            content: JSON.stringify({ module: 'feedback', action: invalid ? 'unknown' : 'summarize' }),
-          },
-        },
-      ],
-    };
-  });
-  const app = await workbench(t, {
-      env: { DOT_MODEL_NAME: 'test-text', DOT_MODEL_BASE_URL: base + '/v1' },
-    }),
-    c = await demo(app);
-  assert.equal(
-    (await c.run({ text: 'What patterns do you see?', moduleId: 'feedback', selection: ['F03'] })).data
-      .action,
-    'summarize',
-  );
-  invalid = true;
-  assert.equal((await c.run({ text: 'Try again', moduleId: 'feedback' })).status, 502);
-});
-
-test('opt-in image adapter saves private media with the design in one transaction', async (t) => {
-  const pixel =
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5rW1cAAAAASUVORK5CYII=';
-  let calls = 0;
-  const base = await fakeProvider(t, (path, payload) => {
-    calls++;
-    if (path === '/v1/images/edits') {
-      assert.equal(payload.get('model'), 'test-image');
-      assert.equal(payload.get('image').type, 'image/png');
+test('original worker requests six base poses and six expressions, validates both atlases and scopes the artwork', async (t) => {
+  const sheet = await readFile(join(root, 'core/pets/pet-presets/sheep-base.png'));
+  let draws = 0;
+  const base = await fakeProvider(t, async (path, body) => {
+    draws++;
+    if (draws === 1) {
+      assert.equal(path, '/images/generations');
+      assert.equal(body.size, '1536x1024');
     } else {
-      assert.equal(path, '/v1/images/generations');
-      assert.equal(payload.model, 'test-image');
+      assert.equal(path, '/images/edits');
+      assert.ok(body.get('image').size > 1000);
     }
-    return { data: [{ b64_json: pixel }] };
+    return { data: [{ b64_json: sheet.toString('base64') }], usage: { total_tokens: 12 } };
   });
-  const app = await workbench(t, {
-    env: { DOT_IMAGE_MODEL: 'test-image', DOT_IMAGE_BASE_URL: base + '/v1' },
-  });
-  const a = await demo(app),
-    b = await demo(app);
-  assert.equal((await a.view('pets')).imageEnabled, true);
-  await a.run({ text: '@pets 设计一只小熊' });
-  assert.equal(calls, 0);
-  const run = await a.run({
-    source: 'page',
-    moduleId: 'pets',
-    actionId: 'design',
-    fields: { renderer: 'image', name: '阿圆', brief: '一只看书的小熊' },
-  });
-  assert.equal(run.status, 200);
-  assert.equal(calls, 1);
-  const image = (await a.view('pets')).designs.at(-1).imageUrl;
-  assert.equal((await a.call(image)).status, 200);
-  assert.equal((await b.call(image)).status, 404);
-  const edit = await a.run({
-    source: 'page',
-    moduleId: 'pets',
-    actionId: 'design',
-    fields: { renderer: 'image', artStyle: 'clay', brief: '圆耳朵的小熊', referencePng: pixel },
-  });
-  assert.equal(edit.status, 200);
-  assert.equal(calls, 2);
-  assert.equal((await a.view('pets')).designs.at(-1).artStyle, 'clay');
+  const app = await workbench(t, { env: { DOT_IMAGE_BASE_URL: base, DOT_IMAGE_MODEL: 'test-image' } });
+  const alice = await demo(app),
+    other = await demo(app),
+    id = randomUUID();
+  const command = { action: 'generate', id, style: 'clay', description: '测试用的羊', revision: 0 };
+  assert.equal((await alice.call('/api/pets', command)).status, 200);
+  assert.equal((await alice.call('/api/pets', command)).status, 200);
+  async function wait(which, phase) {
+    for (let n = 0; n < 140; n++) {
+      const data = (await alice.call('/api/pets')).data,
+        pet = data[which];
+      if (pet?.phase === phase) return data;
+      assert.ok(!pet?.error, pet?.error);
+      await new Promise((done) => setTimeout(done, 80));
+    }
+    assert.fail('timed out waiting for ' + phase);
+  }
+  const preview = await wait('draft', 'preview');
+  assert.equal((await alice.call('/api/pets/assets/' + id + '/base')).status, 200);
+  assert.equal((await other.call('/api/pets/assets/' + id + '/base')).status, 404);
+  await alice.call('/api/pets', { action: 'select', revision: preview.revision, id });
+  await wait('active', 'complete');
+  assert.equal((await alice.call('/api/pets/assets/' + id + '/expressions')).status, 200);
+  assert.equal(draws, 2);
 });
-
-test('turning demo access off invalidates an existing demo session', async (t) => {
+test('a restarted portable host retains member sessions and rejects disabled guest access', async (t) => {
   const app = await workbench(t),
     guest = await demo(app);
+  app.store.account('reader', 'Reader', 'member', 'test-member-pass', []);
+  const member = client(app);
+  await member.call('/api/login', { name: 'reader', secret: 'test-member-pass' });
+  await member.call('/api/pets', { action: 'rename', revision: 0, name: '蓝蓝' });
   await app.close();
-  const locked = await workbench(t, { ...app.settings, demo: false });
-  assert.equal(
-    (await fetch(locked.url + '/api/workbench', { headers: { cookie: guest.cookie } })).status,
-    401,
-  );
-});
-
-test('a model-backed subagent receives selected evidence and cannot overwrite a concurrent edit', async (t) => {
-  const started = Promise.withResolvers(),
-    proceed = Promise.withResolvers();
-  const base = await fakeProvider(t, async (_path, payload) => {
-    const notes = JSON.parse(payload.messages[1].content).notes;
-    assert.deepEqual(
-      notes.map((row) => row.id),
-      ['F02'],
-    );
-    started.resolve();
-    await proceed.promise;
-    return { choices: [{ message: { content: 'F02 希望导出后保留勾选框。' } }] };
-  });
-  const app = await workbench(t, { env: { DOT_MODEL_BASE_URL: base, DOT_MODEL_NAME: 'test' } });
-  const c = await demo(app);
-  const ask = {
-    requestId: randomUUID(),
-    moduleId: 'feedback',
-    text: '@feedback 追问：导出哪里需要改进？',
-    selection: ['F02'],
-  };
-  const pending = c.run(ask);
-  await started.promise;
-  try {
-    assert.equal((await c.run(ask)).status, 409);
-    assert.equal((await c.run({ moduleId: 'feedback', text: '归类反馈', selection: ['F03'] })).status, 200);
-  } finally {
-    proceed.resolve();
-  }
-  assert.equal((await pending).status, 409);
-  assert.equal((await c.view('feedback')).report.themes[0].source, 'F03');
-  assert.equal((await c.view('feedback')).followup, null);
-  assert.equal((await c.run({ ...ask, requestId: randomUUID() })).status, 200);
-  assert.equal((await c.view('feedback')).followup.answer, 'F02 希望导出后保留勾选框。');
+  const second = await workbench(t, { dataDir: app.settings.dataDir, demo: false });
+  assert.equal((await fetch(second.url + '/api/pets', { headers: { cookie: guest.cookie } })).status, 401);
+  const pet = await (await fetch(second.url + '/api/pets', { headers: { cookie: member.cookie } })).json();
+  assert.equal(pet.active.name, '蓝蓝');
 });

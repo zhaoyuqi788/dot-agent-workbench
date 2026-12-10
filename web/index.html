@@ -3,58 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#f5f5ed" />
+    <meta name="theme-color" content="#f4f8fd" />
+    <title>DOT 工作台 · Master Agent</title>
     <link rel="icon" href="data:," />
-    <title>DOT · Agent Workbench</title>
-    <link rel="stylesheet" href="/styles.css" />
-    <script type="module" src="/app.js"></script>
+    <link rel="stylesheet" href="/workbench.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark big" aria-hidden="true"><i></i><i></i><i></i><i></i></span
-        ><strong>DOT</strong><span class="brand-slash">/</span><span class="wordmark">Workbench</span>
-      </div>
-      <div class="top-actions">
-        <button class="quiet" id="history-button">任务记录</button
-        ><button class="account-button" id="account-button">我的空间</button>
-      </div>
-    </header>
-    <main class="layout">
-      <aside class="dot-panel" aria-label="DOT 对话">
-        <div class="dot-heading">
-          <div id="avatar" class="avatar"></div>
-          <div>
-            <h2>DOT</h2>
-            <span class="muted small">工作台助手</span>
-          </div>
-          <span id="mode" class="mode"></span>
-        </div>
-        <div id="feed" class="feed" role="log" aria-live="polite"></div>
-        <div class="composer-wrap">
-          <form id="composer">
-            <label class="sr" for="message">给 DOT 发消息</label
-            ><textarea
-              id="message"
-              rows="2"
-              maxlength="4000"
-              placeholder="告诉 DOT 你想做什么…"
-              required
-            ></textarea>
-            <div class="composer-bottom">
-              <span id="context"></span><button type="submit" id="send" aria-label="发送消息">↑</button>
-            </div>
-          </form>
-        </div>
-      </aside>
-      <section class="workspace" aria-label="插件工作区">
-        <nav id="tabs" class="tabs" aria-label="工作区模块"></nav>
-        <div id="notice" role="status"></div>
-        <div id="pinned"></div>
-        <div id="outlet"></div>
-      </section>
-    </main>
-    <dialog id="dialog"><div id="dialog-body"></div></dialog>
+    <div id="root"></div>
+    <script type="module" src="/workbench.js"></script>
   </body>
 </html>

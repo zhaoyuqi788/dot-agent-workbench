@@ -1,0 +1,74 @@
+.wb-topbar .wb-account {
+  --wb-action-size: 36px;
+  min-height: 42px;
+}
+.wb-topbar .wb-account :is(.wb-model-toggle, .pet-menu) {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  flex: 0 0 var(--wb-action-size);
+  width: var(--wb-action-size);
+  height: var(--wb-action-size);
+  padding: 0;
+  border: 1px solid var(--sp-panel-tint, #cedff0);
+  border-radius: 50%;
+  box-shadow: none;
+  cursor: pointer;
+}
+.wb-topbar .wb-account :is(.wb-model-toggle, .pet-menu):hover {
+  border-color: var(--sp-primary, #4581d1);
+}
+.wb-topbar .wb-account :is(.wb-model-toggle, .pet-menu):focus-visible {
+  outline: 2px solid var(--sp-primary-text, #2a619c);
+  outline-offset: 2px;
+}
+.wb-topbar .wb-account .pet-menu {
+  padding: 1px;
+}
+.wb-model-picker {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.wb-model-toggle {
+  appearance: none;
+  background: #fff;
+  color: #28272c;
+}
+.wb-topbar .wb-account .wb-model-toggle[aria-disabled='true'] {
+  cursor: default;
+}
+.wb-model-mark {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+.wb-model-hint[data-warning='true'] {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #243953;
+  color: #fff;
+  font:
+    12px/1.5 system-ui,
+    sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.wb-model-hint[data-warning='false'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

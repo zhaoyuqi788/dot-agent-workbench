@@ -17,6 +17,7 @@ export function openStore(directory) {
       id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL, secret TEXT);
     CREATE TABLE IF NOT EXISTS sessions (
       hash TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS model_preferences (owner TEXT PRIMARY KEY REFERENCES accounts(id), model TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS grants (
       owner TEXT NOT NULL REFERENCES accounts(id), module TEXT NOT NULL, PRIMARY KEY(owner,module));
     CREATE TABLE IF NOT EXISTS releases (module TEXT PRIMARY KEY, version TEXT NOT NULL);
@@ -30,6 +31,11 @@ export function openStore(directory) {
       prompt TEXT NOT NULL, status TEXT NOT NULL, answer TEXT, created INTEGER NOT NULL,
       UNIQUE(owner,request));
     CREATE INDEX IF NOT EXISTS runs_by_owner ON runs(owner,created DESC);
+    CREATE TABLE IF NOT EXISTS reply_failures (run_id TEXT PRIMARY KEY REFERENCES runs(id), receipt TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS dot_plans (
+      run_id TEXT PRIMARY KEY REFERENCES runs(id), root_id TEXT NOT NULL REFERENCES runs(id), step INTEGER NOT NULL,
+      session_id TEXT, revision INTEGER, routing TEXT NOT NULL, receipt TEXT, result TEXT
+    );
     CREATE TABLE IF NOT EXISTS media (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, module TEXT NOT NULL, version TEXT NOT NULL, png BLOB NOT NULL);
   `);
@@ -88,7 +94,7 @@ export function openStore(directory) {
   function recent(owner) {
     return db
       .prepare(
-        `SELECT id,module,version,parent,action,source,prompt,status,answer,created FROM runs
+        `SELECT id,module,version,parent,action,source,prompt,status,answer,created, (request LIKE 'follow:%') AS followup FROM runs
       WHERE owner=? AND (module IS NULL OR EXISTS (SELECT 1 FROM grants g WHERE g.owner=runs.owner AND g.module=runs.module))
       ORDER BY created DESC,rowid DESC LIMIT 40`,
       )
@@ -96,7 +102,11 @@ export function openStore(directory) {
       .reverse();
   }
   function findRun(owner, id) {
-    const row = db.prepare('SELECT * FROM runs WHERE owner=? AND id=?').get(owner, id);
+    const row = db
+      .prepare(
+        'SELECT runs.*,reply_failures.receipt AS failure_receipt FROM runs LEFT JOIN reply_failures ON runs.id=reply_failures.run_id WHERE owner=? AND id=?',
+      )
+      .get(owner, id);
     requireValue(row && (!row.module || allows(owner, row.module)), 404, '任务不存在或没有访问权限。');
     return row;
   }
@@ -108,7 +118,7 @@ export function openStore(directory) {
     ).run(id, owner, request, fingerprint, source, prompt, module, version, parent, action, Date.now());
     return id;
   }
-  function commit(id, owner, release, rev, result, media) {
+  function commit(id, owner, release, rev, result, media, plan) {
     tx(() => {
       if (release) {
         const { id: module, version } = release.manifest;
@@ -141,6 +151,18 @@ export function openStore(directory) {
             asset.bytes,
           );
       }
+      if (plan)
+        db.prepare(
+          'INSERT INTO dot_plans(run_id,root_id,step,session_id,revision,routing,receipt) VALUES(?,?,?,?,?,?,?)',
+        ).run(
+          id,
+          plan.root,
+          plan.step,
+          plan.session,
+          plan.revision,
+          JSON.stringify(plan.routing),
+          plan.receipt ? JSON.stringify(plan.receipt) : null,
+        );
       db.prepare("UPDATE runs SET status='done',answer=? WHERE id=? AND owner=?").run(
         result.text,
         id,

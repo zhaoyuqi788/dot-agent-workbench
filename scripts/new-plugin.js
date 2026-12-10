@@ -4,7 +4,13 @@ import { config } from '../src/config.js';
 import { identifier } from '../src/shared.js';
 
 const [id, title = id] = process.argv.slice(2);
-if (!id || !identifier.test(id) || !title?.trim() || title.length > 80) {
+if (
+  !id ||
+  !identifier.test(id) ||
+  ['chat', 'home', 'dialog', 'pets', 'history', 'constructor', 'prototype'].includes(id) ||
+  !title?.trim() ||
+  title.length > 80
+) {
   console.error('Usage: npm run plugin:new -- <lowercase-id> [title]');
   process.exit(1);
 }
@@ -52,7 +58,8 @@ export function run({ state, fields, text }) {
     `import { h, button, field } from '/ui.js';
 
 export function mount(root, ctx) {
-  const note = h('input', { placeholder: '写一条笔记' });
+  const note = h('input', { placeholder: '写一条笔记', 'data-dot-field':'note' });
+  ctx.context(() => ({note:note.value}));
   root.append(h('header', { class: 'page-head' }, h('h1', {}, ctx.manifest.title)),
     field('新笔记', note), button('保存笔记', () => ctx.run('save', { note: note.value }, note.value)),
     h('ul', {}, ...ctx.view.notes.map(line => h('li', {}, line))));

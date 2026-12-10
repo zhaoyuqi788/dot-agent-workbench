@@ -1,0 +1,369 @@
+.sheep-avatar {
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  isolation: isolate;
+}
+.sheep-look {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  transform: translate(var(--sheep-look-x, 0px), var(--sheep-look-y, 0px));
+  transition: transform 0.7s ease-out;
+}
+.sheep-body {
+  display: block;
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 94%;
+  animation: sheep-breathe calc(4.8s * var(--pace, 1)) ease-in-out infinite;
+}
+.sheep-frame {
+  position: absolute;
+  inset: 0;
+  background-image: url('../../../core/pets/pet-presets/sheep-base.png');
+  background-repeat: no-repeat;
+  background-size: 300% 200%;
+  background-position: var(--sprite-x) var(--sprite-y);
+  opacity: 0;
+}
+.sheep-avatar[data-style='pixel-art'] .sheep-frame {
+  image-rendering: pixelated;
+}
+.sheep-frame.sheep-extra {
+  background-image: url('./sheep-expressions.png');
+}
+/* Bundled default sheets exceed Chromium's limit for a var() fallback. */
+.sheep-custom-art .sheep-frame {
+  background-image: var(--pet-atlas);
+}
+.sheep-custom-art .sheep-extra {
+  background-image: var(--pet-expressions);
+}
+.sheep-frame.is-visible {
+  opacity: 1;
+}
+.sheep-ground {
+  position: absolute;
+  bottom: 2%;
+  left: 25%;
+  right: 25%;
+  height: 4%;
+  border-radius: 50%;
+  background: #ad8f681a;
+  filter: blur(3px);
+  animation: sheep-shadow calc(4.8s * var(--pace, 1)) ease-in-out infinite;
+}
+.sheep-sleepy .sheep-body,
+.sheep-sleep .sheep-body {
+  animation-name: sheep-snooze;
+  animation-duration: calc(6.2s * var(--pace, 1));
+}
+.sheep-thinking .sheep-body,
+.sheep-curious .sheep-body {
+  animation-name: sheep-ponder;
+  animation-duration: calc(4.2s * var(--pace, 1));
+}
+.sheep-wave .sheep-body {
+  animation:
+    sheep-wave calc(2s * var(--pace, 1)) ease-in-out 2,
+    sheep-breathe calc(4.8s * var(--pace, 1)) ease-in-out calc(4s * var(--pace, 1)) infinite;
+}
+.sheep-happy .sheep-body {
+  animation:
+    sheep-bounce calc(1.15s * var(--pace, 1)) ease-in-out 2,
+    sheep-breathe calc(4.8s * var(--pace, 1)) ease-in-out calc(2.3s * var(--pace, 1)) infinite;
+}
+.sheep-love .sheep-body {
+  animation: sheep-cuddle calc(1.7s * var(--pace, 1)) ease-in-out 2;
+}
+.sheep-surprised .sheep-body {
+  animation: sheep-surprise 0.65s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.sheep-stretch .sheep-body {
+  animation: sheep-stretch calc(2.4s * var(--pace, 1)) ease-in-out both;
+}
+.sheep-shy .sheep-body {
+  animation: sheep-shy calc(4.8s * var(--pace, 1)) ease-in-out infinite;
+}
+.sheep-effects {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  color: #b89a72;
+  font-family: Georgia, serif;
+  font-weight: 600;
+  font-size: clamp(10px, 1.5vw, 17px);
+}
+.sheep-effects i {
+  position: absolute;
+  right: 4%;
+  top: 16%;
+  font-style: normal;
+  animation: sheep-particle 3s ease-in-out infinite both;
+}
+.sheep-effects i:nth-child(2) {
+  right: 12%;
+  top: 8%;
+  animation-delay: 1s;
+  font-size: 0.8em;
+}
+.sheep-effects i:nth-child(3) {
+  right: 3%;
+  top: 2%;
+  animation-delay: 2s;
+  font-size: 0.65em;
+}
+.sheep-love .sheep-effects {
+  color: #d09487;
+}
+.sheep-happy .sheep-effects {
+  color: #c8a469;
+}
+.sheep-fireworks {
+  position: absolute;
+  left: 72%;
+  top: 35%;
+  z-index: 3;
+  pointer-events: none;
+}
+.sheep-fireworks > i {
+  position: absolute;
+  width: 4px;
+  height: 8px;
+  opacity: 0;
+}
+.sheep-happy .sheep-effects i:nth-child(2) {
+  left: 4%;
+  right: auto;
+  top: 36%;
+}
+.sheep-thinking .sheep-effects i {
+  animation: sheep-dot 1.8s ease-in-out infinite;
+  right: 15%;
+  top: 5%;
+}
+.sheep-thinking .sheep-effects i:nth-child(2) {
+  right: 9%;
+  top: 5%;
+  animation-delay: 0.2s;
+}
+.sheep-thinking .sheep-effects i:nth-child(3) {
+  right: 3%;
+  top: 5%;
+  animation-delay: 0.4s;
+}
+.sheep-surprised .sheep-effects i,
+.sheep-curious .sheep-effects i {
+  animation: sheep-notice 0.5s ease-out both;
+}
+.is-dragging .sheep-look {
+  transition: none;
+  transform: none;
+}
+.is-dragging .sheep-fireworks {
+  visibility: hidden;
+}
+.is-dragging .sheep-body {
+  animation: none;
+  transform: rotate(-5deg) translateY(-3px) scale(0.97, 1.035);
+}
+.sheep-still *,
+.sheep-still *::before,
+.sheep-still *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.sheep-still .sheep-look,
+.sheep-still .sheep-body {
+  transform: none;
+}
+.sheep-still .sheep-effects i:not(:first-child) {
+  display: none;
+}
+.pet-avatar.sheep-avatar {
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  filter: drop-shadow(0 3px 5px #8095b012);
+}
+.pet-avatar .sheep-effects {
+  font-size: 12px;
+}
+.pet-minimized .sheep-effects,
+.companion-chat-title .sheep-effects,
+.v3-assistant-launcher .sheep-effects {
+  display: none;
+}
+@keyframes sheep-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-1.5%) scale(1.012, 1.018);
+  }
+}
+@keyframes sheep-shadow {
+  0%,
+  100% {
+    opacity: 0.8;
+    transform: scaleX(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scaleX(0.91);
+  }
+}
+@keyframes sheep-snooze {
+  0%,
+  100% {
+    transform: rotate(-1deg) scale(1);
+  }
+  50% {
+    transform: translateY(1%) rotate(1deg) scale(1.02, 0.985);
+  }
+}
+@keyframes sheep-ponder {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  40%,
+  65% {
+    transform: rotate(-3deg) translateY(-1%);
+  }
+}
+@keyframes sheep-wave {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  20%,
+  60% {
+    transform: rotate(-3deg) translateY(-2%);
+  }
+  40%,
+  80% {
+    transform: rotate(2deg) translateY(-1%);
+  }
+}
+@keyframes sheep-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  20% {
+    transform: scale(1.035, 0.96);
+  }
+  50% {
+    transform: translateY(-6%) scale(0.98, 1.025);
+  }
+  78% {
+    transform: scale(1.02, 0.985);
+  }
+}
+@keyframes sheep-cuddle {
+  0%,
+  100% {
+    transform: rotate(0) scale(1);
+  }
+  20% {
+    transform: scale(1.045, 0.95);
+  }
+  50% {
+    transform: rotate(-4deg) scale(1.01);
+  }
+  75% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes sheep-surprise {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: translateY(-6%) scale(0.96, 1.05);
+  }
+  72% {
+    transform: scale(1.03, 0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes sheep-stretch {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  35%,
+  65% {
+    transform: translateY(-1%) scale(0.97, 1.04) rotate(-2deg);
+  }
+  80% {
+    transform: scale(1.02, 0.99);
+  }
+}
+@keyframes sheep-shy {
+  0%,
+  100% {
+    transform: rotate(-1deg);
+  }
+  50% {
+    transform: rotate(2deg) scale(0.99);
+  }
+}
+@keyframes sheep-particle {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.6);
+  }
+  25%,
+  60% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) scale(1.05);
+  }
+}
+@keyframes sheep-dot {
+  0%,
+  75%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 0.9;
+    transform: translateY(-3px);
+  }
+}
+@keyframes sheep-notice {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.7);
+  }
+  to {
+    opacity: 0.85;
+    transform: translateY(0) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheep-avatar *,
+  .sheep-avatar *::before,
+  .sheep-avatar *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .sheep-avatar .sheep-look,
+  .sheep-avatar .sheep-body {
+    transform: none;
+  }
+}

@@ -14,6 +14,7 @@ export interface Manifest {
   defaultAction: string;
   actions: Action[];
   assets: string[];
+  /** The bundled companion supplies the DOT avatar. Older manifests may declare avatar. */
   surfaces: 'avatar'[];
 }
 export interface Run {
@@ -30,6 +31,10 @@ export interface Run {
 }
 export interface RunInput<State> {
   action: string;
+  owner: string;
+  requestId: string;
+  originalText: string;
+  signal: AbortSignal;
   text: string;
   fields: Record<string, unknown>;
   selection: string[];
@@ -56,6 +61,5 @@ export interface PageContext<View> {
   run(action: string, fields?: Record<string, unknown>, label?: string): Promise<Run | undefined>;
 }
 export interface PluginClient<View> {
-  mount(root: HTMLElement, ctx: PageContext<View>): void;
-  mountAvatar?(root: HTMLElement, view: View): void;
+  mount(root: HTMLElement, ctx: PageContext<View>): void | (() => void);
 }
