@@ -220,3 +220,22 @@ button {
     scroll-behavior: auto !important;
   }
 }
+
+.wb-account .wb-ops-entry {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #cadcf1;
+  border-radius: 50%;
+  color: #285e9c;
+  background: #f4f8fd;
+}
+.wb-account .wb-ops-entry:hover {
+  background: #e0eeff;
+}
+.wb-account .wb-ops-entry[hidden] {
+  display: none;
+}

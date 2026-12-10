@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, chmodSync } from 'node:fs';
+import { mkdirSync, chmodSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { digest, requireValue, token } from './shared.js';
@@ -39,6 +39,7 @@ export function openStore(directory) {
     CREATE TABLE IF NOT EXISTS media (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, module TEXT NOT NULL, version TEXT NOT NULL, png BLOB NOT NULL);
   `);
+  db.exec(readFileSync(new URL('../ops/schema.sql', import.meta.url), 'utf8'));
   function tx(work) {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -110,12 +111,32 @@ export function openStore(directory) {
     requireValue(row && (!row.module || allows(owner, row.module)), 404, '任务不存在或没有访问权限。');
     return row;
   }
-  function reserve(owner, request, fingerprint, source, prompt, module, version, parent, action) {
+  function reserve(
+    owner,
+    request,
+    fingerprint,
+    source,
+    prompt,
+    module,
+    version,
+    parent,
+    action,
+    visit = null,
+    workspaceSession = null,
+  ) {
     const id = randomUUID();
-    db.prepare(
-      `INSERT INTO runs(id,owner,request,fingerprint,source,prompt,module,version,parent,action,status,created)
+    tx(() => {
+      db.prepare(
+        `INSERT INTO runs(id,owner,request,fingerprint,source,prompt,module,version,parent,action,status,created)
       VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?)`,
-    ).run(id, owner, request, fingerprint, source, prompt, module, version, parent, action, Date.now());
+      ).run(id, owner, request, fingerprint, source, prompt, module, version, parent, action, Date.now());
+      if (visit || workspaceSession)
+        db.prepare('INSERT INTO ops_run_meta(run_id,visit,workspace_session) VALUES(?,?,?)').run(
+          id,
+          visit,
+          workspaceSession,
+        );
+    });
     return id;
   }
   function commit(id, owner, release, rev, result, media, plan) {

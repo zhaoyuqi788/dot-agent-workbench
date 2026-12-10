@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { root } from './config.js';
+import { createObservability, visitId } from '../ops/module.js';
 import { openStore } from './store.js';
 import { loadRegistry } from './registry.js';
 import { engine, publicRun } from './engine.js';
@@ -78,6 +79,7 @@ export async function createWorkbench(settings) {
     throw error;
   }
   const worker = createPetWorker(settings.dataDir, services.imageConfig, settings.env.DOT_PYTHON);
+  const ops = createObservability(store, registry, worker.studio, { payload, json });
   const changes = new MasterChangeLog(store.db);
   worker.onChange = (owner) => changes.notify(owner, 'pets');
   const app = engine(store, registry, services, worker.studio, changes);
@@ -138,6 +140,7 @@ export async function createWorkbench(settings) {
       const key = sessionPattern.exec(req.headers.cookie || '')?.[1];
       const identity = store.identity(key);
       const account = identity?.kind === 'demo' && !settings.demo ? null : identity;
+      if (path === '/ops' || path.startsWith('/ops/')) return await ops.handle(req, res, url, account, key);
       const sendFile = async (file) => {
         const data = await readFile(file);
         res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' });
@@ -156,7 +159,19 @@ export async function createWorkbench(settings) {
       if (method === 'POST' && path === '/api/login') {
         const { name, secret } = await payload(req);
         requireValue(clean(name, 80) && clean(secret, 180), 400, '请输入账号和访问密钥。');
-        const next = store.authenticate(name, secret);
+        let next;
+        try {
+          next = store.authenticate(name, secret);
+        } catch (error) {
+          if (error.status === 401) {
+            const known = store.db
+              .prepare("SELECT id FROM accounts WHERE id=? AND kind='member'")
+              .get(name);
+            ops.auth(req, 'auth_failed', known?.id ?? null, null, 'verification_failed');
+          }
+          throw error;
+        }
+        ops.auth(req, 'auth_succeeded', name, next, 'interactive');
         store.revokeSession(key);
         res.setHeader('set-cookie', cookie(next));
         return json(res, 200, { ok: true });
@@ -166,12 +181,15 @@ export async function createWorkbench(settings) {
         requireValue(settings.demo, 403, '此工作台仅允许成员登录。');
         if (!account) {
           const user = store.account(randomUUID(), '体验空间', 'demo', null, registry.ids);
-          res.setHeader('set-cookie', cookie(store.session(user.id)));
+          const next = store.session(user.id);
+          ops.auth(req, 'auth_succeeded', user.id, next, 'demo');
+          res.setHeader('set-cookie', cookie(next));
         }
         return json(res, 200, { ok: true });
       }
       if (method === 'POST' && path === '/api/logout') {
         await payload(req);
+        if (account) ops.auth(req, 'auth_signed_out', account.id, key, 'explicit');
         store.revokeSession(key);
         res.setHeader('set-cookie', cookie('', 0));
         return json(res, 200, { ok: true });
@@ -228,7 +246,7 @@ export async function createWorkbench(settings) {
           modelName: services.model?.id || null,
         });
       if (method === 'POST' && path === '/api/runs')
-        return json(res, 200, await app.execute(owner, await payload(req)));
+        return json(res, 200, await app.execute(owner, await payload(req), visitId(key)));
       const parts = path.split('/');
       if (method === 'GET' && parts.length === 6 && parts[1] === 'api' && parts[2] === 'module-releases') {
         requireValue(store.allows(owner, parts[3]), 403, '没有该模块的使用权限。');

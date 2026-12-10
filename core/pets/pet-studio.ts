@@ -95,6 +95,20 @@ export class PetStudio {
       throw error;
     }
   }
+  renderUsage(from: number, to: number, owner: string) {
+    return this.db
+      .prepare(
+        `WITH records AS (
+      SELECT d.owner,r.model,r.usage FROM pet_renders r JOIN pet_designs d ON d.id=r.design_id
+      WHERE r.started_at>=? AND r.started_at<? AND (?='' OR d.owner=?)
+    ), amounts AS (
+      SELECT owner,model,CASE WHEN json_type(usage,'$.total_tokens') IN ('integer','real') AND
+        json_extract(usage,'$.total_tokens')>=0 THEN json_extract(usage,'$.total_tokens') END AS tokens FROM records
+    ) SELECT owner,'pet' AS source,model AS name,count(*) AS amount,count(tokens) AS known,
+      coalesce(sum(tokens),0) AS tokens FROM amounts GROUP BY owner,model`,
+      )
+      .all(Math.ceil(from / 1000), Math.ceil(to / 1000), owner, owner);
+  }
   private profile(owner: string): Profile {
     const row = this.db
       .prepare(

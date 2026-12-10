@@ -44,7 +44,7 @@ export function engine(store, registry, services, pets, changes) {
       view: release.server.view(value, { imageEnabled: !!services.image }),
     };
   }
-  async function execute(owner, body) {
+  async function execute(owner, body, visit = null) {
     const {
       requestId: clientRequestId,
       source,
@@ -129,6 +129,8 @@ export function engine(store, registry, services, pets, changes) {
       pinned?.manifest.version || null,
       parentRunId,
       actionId,
+      visit,
+      workspace?.session_id || null,
     );
     try {
       if (source === 'page' && body.expectedVersion)
@@ -166,6 +168,12 @@ export function engine(store, registry, services, pets, changes) {
               signal: AbortSignal.timeout(45000),
               pet: { name: pets.name(owner), address: pets.ownerAddress(owner) },
             });
+      if (plan.receipt)
+        store.db
+          .prepare(
+            'INSERT INTO ops_run_meta(run_id,model_receipt) VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET model_receipt=excluded.model_receipt',
+          )
+          .run(id, JSON.stringify(plan.receipt));
       let release = null,
         rev = 0,
         result;
@@ -192,6 +200,11 @@ export function engine(store, registry, services, pets, changes) {
         if (plan.action === '$open') result = { text: '已打开' + manifest.title + '。' };
         else {
           const samePage = moduleId === manifest.id;
+          store.db
+            .prepare(
+              'INSERT INTO ops_run_meta(run_id,plugin_started) VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET plugin_started=excluded.plugin_started',
+            )
+            .run(id, Date.now());
           result = await server.run({
             owner,
             requestId: id,

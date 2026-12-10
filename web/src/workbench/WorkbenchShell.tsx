@@ -3,6 +3,8 @@ import { PetMenuButton } from '../companion/PetStudio';
 import type { ReactNode } from 'react';
 type ShellProps = {
   page: string;
+  resultId?: string;
+  chatOpen: boolean;
   modules: { id: string; title: string }[];
   openPage(id: string): void;
   logout(): void;
@@ -15,6 +17,8 @@ type ShellProps = {
 };
 export function WorkbenchShell({
   page,
+  resultId,
+  chatOpen,
   modules,
   openPage,
   logout,
@@ -58,7 +62,13 @@ export function WorkbenchShell({
       </header>
       <div className={`wb-body${collapsed ? ' is-collapsed' : ''}`}>
         {conversation}
-        <main className="wb-page" aria-label="工作区">
+        <main
+          className="wb-page"
+          data-ops-page={page}
+          data-ops-result={resultId}
+          data-ops-chat={chatOpen}
+          aria-label="工作区"
+        >
           {children}
         </main>
       </div>

@@ -14,10 +14,15 @@ function App() {
     [ready, setReady] = useState(false),
     [demo, setDemo] = useState(false),
     [error, setError] = useState('');
+  const opsLogin = new URLSearchParams(location.search).get('return_to') === 'ops';
   async function load(auto: boolean) {
     try {
       const session = await request('/api/session');
       setDemo(session.demo);
+      if (opsLogin) {
+        setState(null);
+        return;
+      }
       if (!session.account && auto && session.demo) await request('/api/demo', {});
       else if (!session.account) {
         setState(null);
@@ -32,7 +37,7 @@ function App() {
     }
   }
   useEffect(() => {
-    void load(!sessionStorage.getItem('dot-signed-out'));
+    void load(!opsLogin && !sessionStorage.getItem('dot-signed-out'));
   }, []);
   const session = useMemo(
     () => state && { user: { id: state.account.id, username: state.account.label } },
@@ -67,6 +72,10 @@ function App() {
           try {
             await request('/api/login', { name: form.get('name'), secret: form.get('secret') });
             sessionStorage.removeItem('dot-signed-out');
+            if (opsLogin) {
+              location.replace('/ops/');
+              return;
+            }
             await load(false);
           } catch (e) {
             setError((e as Error).message);
@@ -84,7 +93,7 @@ function App() {
           <input name="secret" type="password" autoComplete="current-password" required />
         </label>
         <button type="submit">登录</button>
-        {demo && (
+        {demo && !opsLogin && (
           <button
             type="button"
             onClick={() => {

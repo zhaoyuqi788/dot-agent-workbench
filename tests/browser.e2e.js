@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, webkit } from 'playwright';
 import { nativeFixture } from './native-fixture.js';
-import { fakeProvider, temp, workbench } from './harness.js';
+import { client, fakeProvider, temp, workbench } from './harness.js';
 
 test(
   'home covers, floating DOT, real page navigation, pet editing and mobile layout',
@@ -176,6 +177,121 @@ test(
       assert.equal(await note.inputValue(), '用户手动修改');
     } finally {
       release.resolve();
+      await browser.close();
+    }
+  },
+);
+
+test(
+  'operations dashboard, member sign-in, content audit, trace comparison and mobile navigation',
+  { timeout: 60000 },
+  async (t) => {
+    const app = await workbench(t);
+    const secret = randomUUID();
+    app.store.account('operator', '观察员', 'member', secret, []);
+    app.store.db.prepare('INSERT INTO ops_reviewers VALUES(?,1)').run('operator');
+    for (const [id, name, messages] of [
+      ['notebook', '笔记空间', ['打开工作台', '查看任务记录', '整理读书笔记']],
+      ['studio', '创作空间', ['打开宠物工坊', '记录灵感']],
+    ]) {
+      const pass = randomUUID();
+      app.store.account(id, name, 'member', pass, []);
+      const user = client(app);
+      await user.call('/api/login', { name: id, secret: pass });
+      const csrf = (await user.call('/ops/api/bootstrap')).data.csrf;
+      const view = async (kind, resource) => {
+        const res = await fetch(app.url + '/ops/api/event', {
+          method: 'POST',
+          headers: { cookie: user.cookie, 'content-type': 'application/json', 'x-csrf-token': csrf },
+          body: JSON.stringify({ kind, module: 'home', id: randomUUID(), resource }),
+        });
+        assert.equal(res.status, 200);
+      };
+      await view('workspace_ready');
+      let last;
+      for (const text of messages) last = (await user.run({ text })).data;
+      if (id === 'notebook') await view('result_viewed', last.id);
+    }
+    const wk = process.env.DOT_BROWSER_ENGINE === 'webkit';
+    const browser = await (wk ? webkit : chromium).launch({
+      headless: true,
+      ...(!wk && process.env.DOT_BROWSER_BIN && { executablePath: process.env.DOT_BROWSER_BIN }),
+    });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+        locale: 'zh-CN',
+        reducedMotion: 'reduce',
+      });
+      page.setDefaultTimeout(7000);
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.goto(app.url);
+      await page.getByRole('button', { name: /先用/ }).click();
+      await page.waitForSelector('[data-ops-access="hidden"]', { state: 'attached' });
+      assert.equal(await page.getByRole('link', { name: '运营观察台' }).count(), 0);
+      await page.goto(app.url + '/ops/');
+      await page.getByRole('link', { name: '使用已授权的成员账号登录' }).click();
+      await page.getByLabel('账号', { exact: true }).fill('operator');
+      await page.getByLabel('访问密钥').fill(secret);
+      await page.getByRole('button', { name: '登录', exact: true }).click();
+      await page.locator('.metric-value').first().waitFor();
+      const nav = (name) =>
+        page
+          .getByRole('navigation', { name: '管理导航' })
+          .getByRole('button', { name, exact: true })
+          .click();
+      assert.equal(await page.locator('#nav button').count(), 6);
+      assert.equal(await page.locator('.metric-value').nth(2).innerText(), '5');
+      const screenshot = async (name) => {
+        if (process.env.DOT_SCREENSHOTS) {
+          await mkdir(process.env.DOT_SCREENSHOTS, { recursive: true });
+          await page.screenshot({
+            path: join(process.env.DOT_SCREENSHOTS, name + '.png'),
+            animations: 'disabled',
+          });
+        }
+      };
+      await screenshot('ops-blue');
+      await nav('用量统计');
+      await page.getByRole('heading', { name: '用户用量' }).waitFor();
+      await page.locator('#usage-owner').selectOption('notebook');
+      await nav('用户日时间线');
+      await page.locator('#person').selectOption('notebook');
+      await page.locator('.op-row').first().waitFor();
+      await nav('登录历史');
+      await page.getByRole('cell', { name: '互动登录' }).first().waitFor();
+      await nav('对话记录');
+      await page.getByRole('button', { name: 'DOT对话' }).first().click();
+      await page.getByRole('button', { name: '查看提问与工作台回复' }).click();
+      await page.getByRole('heading', { name: '本轮问答' }).waitFor();
+      assert.equal(await page.locator('#drawer .turn').count(), 2);
+      await page.getByRole('button', { name: '关闭', exact: true }).click();
+      await page.getByRole('button', { name: 'DOT对话' }).first().click();
+      await page.getByRole('link', { name: '查看关联执行' }).click();
+      await page.locator('[data-tr-pick]').first().waitFor();
+      assert.equal(await page.locator('[data-tr-pick]').count(), 1);
+      await page.getByRole('link', { name: '清除对话筛选' }).click();
+      await page.locator('[data-tr-pick]').nth(1).check();
+      await page.locator('[data-tr-pick]').first().check();
+      await page.getByRole('link', { name: '对比所选（2/2）' }).click();
+      await page.waitForFunction(() => document.querySelectorAll('.op-tr-compare .tr-facts').length === 2);
+      await page.getByRole('link', { name: '返回执行列表' }).click();
+      await page.locator('.tr-title-link').first().click();
+      await page.locator('.tr-facts').waitFor();
+      await nav('使用概览');
+      await page.locator('.metric-value').first().waitFor();
+      await page.setViewportSize({ width: 390, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await screenshot('ops-mobile-blue');
+      await page.getByRole('link', { name: '返回工作台' }).first().click();
+      const invite = page.getByRole('button', { name: /先用/ });
+      await invite.click();
+      await page.getByRole('link', { name: '运营观察台' }).waitFor();
+      await page.getByRole('link', { name: '运营观察台' }).click();
+      await page.locator('.metric-value').first().waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
       await browser.close();
     }
   },

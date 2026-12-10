@@ -1,6 +1,8 @@
 import { ModuleOutlet } from './ModuleOutlet';
 import { modulePages } from '../../../core/master/module-contract';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ObservabilityEntry } from './ObservabilityEntry';
+import { observeWorkbench } from './observe';
 import { WorkspaceModelPicker } from './WorkspaceModelPicker';
 import { X } from 'lucide-react';
 import { request, type AccountSession } from '../protocol/accountSession';
@@ -48,6 +50,7 @@ export function Workbench({
   initial: State;
   logout(): void;
 }) {
+  useEffect(() => observeWorkbench(session.user.id), [session.user.id]);
   const [data, setData] = useState(initial),
     [page, setPage] = useState('home'),
     [parent, setParent] = useState<Run | null>(null);
@@ -282,7 +285,14 @@ export function Workbench({
       logout={logout}
       name={session.user.username}
       collapsed={collapsed}
-      tools={<WorkspaceModelPicker session={session} />}
+      resultId={detail?.id || parent?.id}
+      chatOpen={!collapsed}
+      tools={
+        <>
+          <ObservabilityEntry owner={session.user.id} />
+          <WorkspaceModelPicker session={session} />
+        </>
+      }
       conversation={
         <ConversationPane
           owner={session.user.id}

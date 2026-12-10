@@ -30,6 +30,8 @@ npm run test:browser
 
 Linux 首次安装浏览器可使用 `npx playwright install --with-deps chromium`。已有 Chrome 时可令 `DOT_BROWSER_BIN` 指向可执行文件。设置 `DOT_SCREENSHOTS` 为本机目录即可保存验收截图。服务测试使用临时账号、临时插件和本地图像提供方替身，会运行真实的图集处理。测试无需模型密钥。
 
+观察台改动用临时成员验证普通账号、统计权限、正文权限和撤权。提交截图时使用合成账号和消息。每个指标应能追溯到相应的运行或提供方回执；缺少用量应单列。[运营观察台](docs/observability.md)
+
 ## 提交改动
 
 - **问题报告**写清操作步骤、预期和实际结果，附上相关 Node.js、浏览器或插件版本。用合成资料复现。

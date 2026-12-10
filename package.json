@@ -11,8 +11,8 @@
   "scripts": {
     "start": "node src/start.js",
     "dev": "node src/start.js --dev",
-    "format": "prettier --write core src web plugins scripts tests docs/plugin-api.d.ts",
-    "format:check": "prettier --check core src web plugins scripts tests docs/plugin-api.d.ts",
+    "format": "prettier --write core src ops web plugins scripts tests docs/plugin-api.d.ts",
+    "format:check": "prettier --check core src ops web plugins scripts tests docs/plugin-api.d.ts",
     "test": "node --test tests/*.test.js",
     "test:browser": "node --test tests/browser.e2e.js",
     "plugin:new": "node scripts/new-plugin.js",
