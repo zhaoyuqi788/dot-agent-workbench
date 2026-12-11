@@ -51,6 +51,8 @@ export function Workbench({
   logout(): void;
 }) {
   useEffect(() => observeWorkbench(session.user.id), [session.user.id]);
+  const [voiceButton, setVoiceButton] = useState<HTMLDivElement | null>(null),
+    [voicePanel, setVoicePanel] = useState<HTMLDivElement | null>(null);
   const [data, setData] = useState(initial),
     [page, setPage] = useState('home'),
     [parent, setParent] = useState<Run | null>(null);
@@ -159,12 +161,13 @@ export function Workbench({
       return undefined;
     }
   }
-  async function send(text: string) {
+  async function send(text: string, onReply?: (reply: string) => void) {
     if (busy.current) return false;
     busy.current = true;
     setPending(text);
     setError('');
     let accepted = false;
+    let spokenReply = '';
     try {
       let previous: Run | undefined;
       for (let step = 0; step < 6; step++) {
@@ -182,6 +185,7 @@ export function Workbench({
           ...(previous && { after: previous.id }),
         });
         accepted = true;
+        if (result.answer) spokenReply = result.answer;
         const actions = result.plan?.routing.ui_actions || [];
         if (!actions.length || !active.current) break;
         if (flow.handled.has(result.id)) break;
@@ -209,6 +213,7 @@ export function Workbench({
           status = 'failed';
           detail = e instanceof Error ? e.message : '执行失败。';
           setError(detail);
+          spokenReply = detail;
         }
         await request('/api/runs/' + result.id + '/result', {
           session: flow.id,
@@ -218,6 +223,7 @@ export function Workbench({
         previous = result;
       }
       await refresh();
+      if (spokenReply) onReply?.(spokenReply);
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : '接收状态待核对。');
@@ -303,6 +309,16 @@ export function Workbench({
           pending={pending}
           error={error}
           onSend={send}
+          voiceButton={voiceButton}
+          voicePanel={voicePanel}
+          onVoiceTurn={async (text) => {
+            let reply = '';
+            const accepted = await send(text, (value) => {
+              reply = value;
+            });
+            if (!accepted || !reply) throw Error('请查看对话中的工作台回执。');
+            return reply;
+          }}
         />
       }
       launcher={
@@ -312,8 +328,8 @@ export function Workbench({
           waiting={!!pending}
           error={!!error}
           onOpen={() => collapse(false)}
-          onVoiceButton={() => {}}
-          onVoicePanel={() => {}}
+          onVoiceButton={setVoiceButton}
+          onVoicePanel={setVoicePanel}
         />
       }
     >

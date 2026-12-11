@@ -1,0 +1,73 @@
+.wb-voice-buttons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.wb-composer .dot-voice-button,
+.wb-floating-actions .dot-voice-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--sp-border);
+  border-radius: 50%;
+  background: white;
+  color: var(--sp-primary-text);
+  cursor: pointer;
+}
+.wb-composer .dot-voice-button:hover:not(:disabled),
+.wb-floating-actions .dot-voice-button:hover:not(:disabled),
+.dot-voice-button.is-recording {
+  background: var(--sp-primary-light);
+  color: var(--sp-primary-text);
+}
+.dot-voice-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dot-voice-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--sp-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dot-voice-status span {
+  flex: 1;
+  min-width: 60px;
+  overflow-wrap: anywhere;
+}
+.dot-voice-status .text-button {
+  border: 0;
+  background: transparent;
+  color: var(--sp-primary-text);
+  font: inherit;
+  cursor: pointer;
+}
+.wb-voice-status:not(:empty) {
+  padding: 0 3px 8px;
+}
+.chat-recording-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sp-primary);
+  flex: none;
+}
+.chat-icon-spin {
+  animation: voice-spin 1s linear infinite;
+}
+@keyframes voice-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-icon-spin {
+    animation: none;
+  }
+}

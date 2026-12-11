@@ -1,3 +1,5 @@
+import { speechService } from './voice.js';
+import { voiceCalls } from './voice-calls.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
@@ -53,6 +55,8 @@ function json(res, status, value) {
 export async function createWorkbench(settings) {
   const registry = await loadRegistry(settings.pluginDir);
   const services = providers(settings.env);
+  const speech = speechService(settings.env);
+  const calls = voiceCalls(settings.env);
   const store = openStore(settings.dataDir);
 
   try {
@@ -121,7 +125,7 @@ export async function createWorkbench(settings) {
     res.setHeader('referrer-policy', 'no-referrer');
     res.setHeader(
       'content-security-policy',
-      "default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+      "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
     );
     try {
       const url = new URL(req.url, 'http://localhost');
@@ -172,6 +176,7 @@ export async function createWorkbench(settings) {
           throw error;
         }
         ops.auth(req, 'auth_succeeded', name, next, 'interactive');
+        if (key) calls.logout(key);
         store.revokeSession(key);
         res.setHeader('set-cookie', cookie(next));
         return json(res, 200, { ok: true });
@@ -190,12 +195,34 @@ export async function createWorkbench(settings) {
       if (method === 'POST' && path === '/api/logout') {
         await payload(req);
         if (account) ops.auth(req, 'auth_signed_out', account.id, key, 'explicit');
+        if (key) calls.logout(key);
         store.revokeSession(key);
         res.setHeader('set-cookie', cookie('', 0));
         return json(res, 200, { ok: true });
       }
       requireValue(account, 401, '需要登录工作台。');
       const owner = account.id;
+      if (method === 'GET' && path === '/api/voice/status')
+        return json(res, 200, { transcription: speech.mode, realtime: calls.available });
+      if (method === 'POST' && path === '/api/voice/transcribe') {
+        const lifecycle = new AbortController();
+        res.once('close', () => lifecycle.abort());
+        return json(res, 200, await speech.transcribe(req, owner, lifecycle.signal));
+      }
+      if (method === 'POST' && path === '/api/voice/calls') {
+        const body = await payload(req, 128 * 1024);
+        res.once('close', () => {
+          if (!res.writableEnded && typeof body.id === 'string')
+            void calls.update(body.id, owner, key, 'end').catch(() => {});
+        });
+        return json(res, 200, await calls.start(owner, key, body));
+      }
+      const voiceUpdate = /^\/api\/voice\/calls\/([a-f0-9-]+)\/(end|heartbeat)$/.exec(path);
+      if (method === 'POST' && voiceUpdate) {
+        await payload(req, 1024);
+        return json(res, 200, await calls.update(voiceUpdate[1], owner, key, voiceUpdate[2]));
+      }
+
       if (method === 'GET' && path === '/api/master/events') {
         streams.add(res);
         res.once('close', () => streams.delete(res));
@@ -316,6 +343,7 @@ export async function createWorkbench(settings) {
     close: async () => {
       for (const stream of streams) stream.end();
       if (server.listening) await new Promise((done) => server.close(done));
+      await calls.close();
       await worker.close();
       for (const id of registry.ids)
         for (const version of registry.versions(id)) await registry.get(id, version).server.close?.();

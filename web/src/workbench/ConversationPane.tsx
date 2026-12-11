@@ -1,3 +1,4 @@
+import { VoiceControls } from '../voice/VoiceControls';
 import { useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, ChevronDown, History, PanelLeftClose } from 'lucide-react';
 import { PetAppearanceContext } from '../companion/petAppearance';
@@ -14,6 +15,9 @@ export function ConversationPane({
   pending,
   error,
   onSend,
+  onVoiceTurn,
+  voiceButton,
+  voicePanel,
 }: {
   owner: string;
   expanded: boolean;
@@ -23,7 +27,11 @@ export function ConversationPane({
   pending: string;
   error: string;
   onSend(text: string): Promise<boolean>;
+  onVoiceTurn(text: string): Promise<string>;
+  voiceButton: HTMLElement | null;
+  voicePanel: HTMLElement | null;
 }) {
+  const [composerPanel, setComposerPanel] = useState<HTMLDivElement | null>(null);
   const pet = useContext(PetAppearanceContext);
   const petName = pet.name ?? defaultPetName;
   const draftKey = `dot-chat-draft:${encodeURIComponent(owner)}`;
@@ -172,6 +180,7 @@ export function ConversationPane({
             {error}
           </p>
         )}
+        <div className="wb-voice-status" ref={setComposerPanel} />
         <form className="wb-composer" onSubmit={send}>
           <label className="sr-only" htmlFor="workbench-message">
             发送消息
@@ -192,9 +201,24 @@ export function ConversationPane({
           />
           <div>
             <span>{waiting ? '正在处理…' : 'Shift + Enter 换行'}</span>
-            <button aria-label="发送消息" disabled={!draft.trim() || waiting}>
-              <ArrowUp size={18} />
-            </button>
+            <div className="wb-voice-buttons">
+              <VoiceControls
+                owner={owner}
+                expanded={expanded}
+                waiting={waiting}
+                petName={petName}
+                dockButton={voiceButton}
+                dockPanel={voicePanel}
+                composerPanel={composerPanel}
+                insert={(text) =>
+                  setDraft((old) => (old.trimEnd() + (old.trim() ? '\n' : '') + text).slice(0, 60000))
+                }
+                reply={onVoiceTurn}
+              />
+              <button aria-label="发送消息" disabled={!draft.trim() || waiting}>
+                <ArrowUp size={18} />
+              </button>
+            </div>
           </div>
         </form>
       </div>

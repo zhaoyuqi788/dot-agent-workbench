@@ -15,3 +15,10 @@ playwright-report/
 dist/
 
 .venv/
+
+# Local speech models and microphone captures
+/models/
+*.wav
+*.webm
+*.m4a
+__pycache__/
