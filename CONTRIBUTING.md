@@ -1,5 +1,7 @@
 # 贡献指南
 
+**简体中文** · [English](CONTRIBUTING.en.md)
+
 欢迎通过 [Issues](https://github.com/zhaoyuqi788/dot-agent-workbench/issues) 报告问题或讨论改进。提交代码时，先 Fork 仓库，在自己的分支完成改动和验收，再向主仓的 `main` 提交 Pull Request。框架改动放在主仓，业务实现放在独立插件中。
 
 ## 第一次开发

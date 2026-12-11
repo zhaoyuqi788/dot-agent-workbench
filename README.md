@@ -1,5 +1,7 @@
 # DOT Agent Workbench
 
+**简体中文** · [English](README.en.md)
+
 从 Masteragent V5.3 迁出的蓝色工作台。主 Agent 读取当前页面和最近对话，决定回复、切页或调用已授权的模块。DOT 是用户和主 Agent 对话的地方，收起后会变成可拖动的宠物。仓库内置宠物伴侣，业务 Sub Agent 由使用者自行接入。
 
 ![蓝色工作台的真实运行截图](docs/images/workbench-blue.png)
